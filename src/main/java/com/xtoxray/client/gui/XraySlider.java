@@ -1,35 +1,36 @@
 package com.xtoxray.client.gui;
 
+import java.util.function.IntConsumer;
 import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.network.chat.Component;
 
 public class XraySlider extends AbstractSliderButton {
-    private final OnValueChange onChange;
-    private final String label;
+    private final IntConsumer onChange;
+    private final Component label;
     private final int min;
     private final int max;
 
-    public interface OnValueChange {
-        void onValueChange(int value);
-    }
-
-    public XraySlider(int x, int y, int width, int height, String label, int min, int max, int current, OnValueChange onChange) {
-        super(x, y, width, height, Component.literal(label + ": " + current), (double) (current - min) / (max - min));
+    public XraySlider(int x, int y, int width, int height, Component label, int min, int max, int current, IntConsumer onChange) {
+        super(x, y, width, height, message(label, current), (double) (current - min) / (max - min));
         this.onChange = onChange;
         this.label = label;
         this.min = min;
         this.max = max;
     }
 
+    private static Component message(Component label, int value) {
+        return Component.empty().append(label).append(": " + value);
+    }
+
+    private int currentValue() {
+        return (int) Math.round(this.value * (max - min) + min);
+    }
+
     protected void updateMessage() {
-        int val = (int) Math.round(this.value * (max - min) + min);
-        this.setMessage(Component.literal(this.label + ": " + val));
+        this.setMessage(message(this.label, currentValue()));
     }
 
     protected void applyValue() {
-        if (this.onChange != null) {
-            int val = (int) Math.round(this.value * (max - min) + min);
-            this.onChange.onValueChange(val);
-        }
+        this.onChange.accept(currentValue());
     }
 }

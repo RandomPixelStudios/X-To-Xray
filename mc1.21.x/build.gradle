@@ -1,0 +1,168 @@
+plugins {
+    id "net.fabricmc.fabric-loom-remap"
+}
+
+group = project.maven_group
+
+base {
+    archivesName = project.archives_base_name
+}
+
+repositories {
+    mavenCentral()
+}
+
+// One jar per group of Minecraft versions, all from the same source: ./gradlew build -Ptarget=1.21.4
+// Fields: Minecraft and Fabric API to compile against, supported Minecraft versions, oldest Fabric API.
+def targets = [
+    "1.21.11": ["1.21.11", "0.141.7+1.21.11", "1.21.11", "0.141.0"],
+    "1.21.10": ["1.21.10", "0.138.4+1.21.10", ">=1.21.9 <=1.21.10", "0.134.0"],
+    "1.21.8" : ["1.21.8", "0.136.1+1.21.8", ">=1.21.6 <=1.21.8", "0.128.0"],
+    "1.21.5" : ["1.21.5", "0.128.2+1.21.5", "1.21.5", "0.119.0"],
+    "1.21.4" : ["1.21.4", "0.119.4+1.21.4", "1.21.4", "0.110.0"],
+    "1.21.3" : ["1.21.3", "0.114.1+1.21.3", ">=1.21.2 <=1.21.3", "0.106.0"],
+    "1.21.1" : ["1.21.1", "0.116.19+1.21.1", ">=1.21 <=1.21.1", "0.102.0"],
+]
+def target = (project.findProperty("target") ?: "1.21.11").toString()
+def (compileVersion, compileApi, mcRange, minApi) = targets[target]
+def mcVersion  = project.findProperty("mcVersion")  ?: compileVersion
+def apiVersion = project.findProperty("apiVersion") ?: compileApi
+def loaderVer  = project.findProperty("loaderVer")  ?: project.loader_version
+def number = { String v -> def p = v.tokenize("."); p[0].toInteger() * 10000 + p[1].toInteger() * 100 + (p.size() > 2 ? p[2].toInteger() : 0) }
+def targetNumber = number(compileVersion)
+version = "${project.mod_version}+mc${mcRange.contains(" ") ? mcRange.replaceAll("[<>=]", "").replace(" ", "-") : mcRange}"
+
+/** Switches in the source: //#if >=1.21.9, //#elif, //#else, //#endif. Lines of the inactive branches start with "//$ ". */
+def preprocess = { String text ->
+    def out = new StringBuilder()
+    def stack = [] // innermost last: [active, one branch was already active]
+    def test = { String c -> def m = (c =~ /(>=|<)([\d.]+)/); m.find(); m.group(1) == ">=" ? targetNumber >= number(m.group(2)) : targetNumber < number(m.group(2)) }
+    text.eachLine { line ->
+        def t = line.trim()
+        if (t.startsWith("//#if")) { def a = test(t); stack << [a, a] }
+        else if (t.startsWith("//#elif")) { def a = !stack[-1][1] && test(t); stack[-1] = [a, stack[-1][1] || a] }
+        else if (t.startsWith("//#else")) { stack[-1] = [!stack[-1][1], true] }
+        else if (t.startsWith("//#endif")) { stack.removeLast() }
+        else if (stack.isEmpty()) { out << line << "\n"; return }
+        else if (stack.every { it[0] }) { out << line.replaceFirst(/\/\/\$ ?/, "") << "\n"; return }
+        out << "\n" // keeps the line numbers
+    }
+    if (!stack.isEmpty()) throw new GradleException("//#if without //#endif")
+    def s = out.toString()
+    if (targetNumber < 12111) s = s.replaceAll(/\bIdentifier\b/, "ResourceLocation").replace("net.minecraft.util.Util", "net.minecraft.Util")
+    if (targetNumber < 12109) s = s.replace("net.minecraft.client.input.", "com.xtoxray.compat.")
+    if (targetNumber < 12106) s = s.replace("renderer.chunk.RenderSectionRegion", "renderer.chunk.RenderChunkRegion")
+    if (targetNumber < 12102) s = s.replaceAll(/(BuiltInRegistries\.\w+)\.get\(/, '$1.getHolder(').replace(".getMinSectionY()", ".getMinSection()").replace(".getMaxSectionY()", ".getMaxSection() - 1").replace(".getMinY()", ".getMinBuildHeight()").replace(".getMaxY()", ".getMaxBuildHeight() - 1")
+    s
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${mcVersion}"
+    mappings loom.officialMojangMappings()
+    modImplementation "net.fabricmc:fabric-loader:${loaderVer}"
+    modImplementation "net.fabricmc.fabric-api:fabric-api:${apiVersion}"
+    testImplementation platform("org.junit:junit-bom:5.13.4")
+    testImplementation "org.junit.jupiter:junit-jupiter"
+    testRuntimeOnly "org.junit.platform:junit-platform-launcher"
+}
+
+test {
+    useJUnitPlatform()
+}
+
+fabricApi {
+    configureTests {
+        createSourceSet = true
+        modId = "xtoxray-test"
+        enableGameTests = false
+        enableClientGameTests = targetNumber >= 12104
+        eula = true
+    }
+}
+
+// Values are read at configuration time; Task.project at execution time is deprecated (Gradle 10).
+def modVersion = project.version.toString()
+def archiveBaseName = project.archives_base_name
+
+processResources {
+    inputs.property "version", modVersion
+    inputs.property "mc", mcRange
+    filesMatching("fabric.mod.json") {
+        expand "version": modVersion, "mc": mcRange, "api": minApi
+    }
+}
+
+// The Java version is set once, in gradle.properties (java_version).
+tasks.withType(JavaCompile).configureEach {
+    it.options.compilerArgs += ["-Xmaxerrs","5000"]
+    it.options.release = Integer.parseInt(project.java_version)
+}
+
+java {
+    sourceCompatibility = JavaVersion.toVersion(project.java_version)
+    targetCompatibility = JavaVersion.toVersion(project.java_version)
+    withSourcesJar()
+}
+
+jar {
+    from("LICENSE") {
+        rename { "${it}_${archiveBaseName}" }
+    }
+}
+
+// Runs the game tests with the finished (remapped) jar in a normal game, like players have it.
+tasks.register("gametestJar", Jar) {
+    from sourceSets.gametest.output
+    archiveClassifier = "gametest-dev"
+}
+tasks.register("remapGametestJar", net.fabricmc.loom.task.RemapJarTask) {
+    inputFile = tasks.gametestJar.archiveFile
+    classpath.from sourceSets.gametest.compileClasspath
+    archiveClassifier = "gametest"
+    addNestedDependencies = false
+}
+dependencies {
+    productionRuntimeMods "net.fabricmc.fabric-api:fabric-api:${apiVersion}"
+    if (targetNumber >= 12104) productionRuntimeMods fabricApi.module("fabric-client-gametest-api-v1", apiVersion)
+}
+tasks.register("prodClientTest", net.fabricmc.loom.task.prod.ClientProductionRunTask) {
+    mods.from tasks.remapGametestJar.archiveFile
+    jvmArgs.addAll "-Dfabric.client.gametest", "-Dfabric.client.gametest.disableNetworkSynchronizer=true", "-Xmx2500m"
+    runDir = layout.buildDirectory.dir("run/prod")
+    useXVFB = false
+    if (targetNumber < 12104) jvmArgs.add "-Dxtoxray.test=true"
+    def eula = layout.buildDirectory.file("run/prod/eula.txt").get().asFile
+    doFirst { eula.parentFile.mkdirs(); eula.text = "eula=true" }
+    if (project.hasProperty("sodiumJar")) mods.from file(project.property("sodiumJar"))
+}
+
+// Compile the preprocessed copies instead of the sources.
+// Before 1.21.4 Fabric has no client game tests; src/gametest-old replaces the few parts that the tests use.
+if (targetNumber < 12104) {
+    sourceSets {
+        gametest {
+            compileClasspath += main.compileClasspath + main.output
+            runtimeClasspath += main.runtimeClasspath + main.output
+        }
+    }
+}
+["main", "gametest"].each { set ->
+    def generate = tasks.register("preprocess${set.capitalize()}") {
+        def froms = [file("src/$set/java")] + (set == "gametest" && targetNumber < 12104 ? [file("src/gametest-old/java")] : [])
+        def to = layout.buildDirectory.dir("preprocessed/$set").get().asFile
+        froms.each { inputs.dir(it) }; inputs.property("target", target); outputs.dir(to)
+        doLast {
+            to.deleteDir()
+            froms.each { from -> from.eachFileRecurse(groovy.io.FileType.FILES) { f ->
+                def o = new File(to, from.toPath().relativize(f.toPath()).toString()); o.parentFile.mkdirs(); o.setText(preprocess(f.getText("UTF-8")), "UTF-8")
+            } }
+        }
+    }
+    sourceSets.named(set) { java.srcDirs = [generate] }
+}
+
+tasks.named("processGametestResources") {
+    def old = targetNumber < 12104
+    inputs.property "old", old
+    filesMatching("fabric.mod.json") { filter { line -> old ? line.replace('"fabric-client-gametest"', '"client": ["net.fabricmc.fabric.api.client.gametest.v1.OldRunner"],\n    "fabric-client-gametest"') : line } }
+}

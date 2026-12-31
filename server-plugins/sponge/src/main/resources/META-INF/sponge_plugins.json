@@ -1,0 +1,35 @@
+{
+  "loader": {
+    "name": "java_plain",
+    "version": "1.0"
+  },
+  "license": "Apache-2.0",
+  "plugins": [
+    {
+      "id": "xtoxray",
+      "name": "X To Xray",
+      "version": "${version}",
+      "entrypoint": "com.xtoxray.sponge.XToXrayPlugin",
+      "description": "Server side of X To Xray. Allows Xray and the tools for players who have the mod.",
+      "links": {
+        "homepage": "https://modrinth.com/mod/x-to-xray",
+        "source": "https://github.com/RandomPixelStudios/X-To-Xray",
+        "issues": "https://github.com/RandomPixelStudios/X-To-Xray/issues"
+      },
+      "contributors": [
+        {
+          "name": "Random Pixel Studios",
+          "description": "Author"
+        }
+      ],
+      "dependencies": [
+        {
+          "id": "spongeapi",
+          "version": "[19.0.0-SNAPSHOT,23.0.0)",
+          "load-order": "after",
+          "optional": false
+        }
+      ]
+    }
+  ]
+}

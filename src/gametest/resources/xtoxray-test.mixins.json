@@ -1,0 +1,11 @@
+{
+  "required": true,
+  "package": "com.xtoxray.gametest.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "mixins": [
+    "HandshakeNetworkingMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<title>Modrinth Card Generator</title>
+<script src="https://cdn.jsdelivr.net/npm/html-to-image@1.11.11/dist/html-to-image.js"></script>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; font-family: Inter, "Segoe UI", system-ui, sans-serif;
+    background: #2a2a2e; color: #ddd; display: flex; flex-direction: column; align-items: center; gap: 22px; padding: 32px 16px;
+  }
+  .controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: center; }
+  input[type=text], input[type=number], textarea, select {
+    padding: 9px 12px; border-radius: 10px; border: 1px solid #444; background: #1b1b1e; color: #fff; font-size: 14px; font-family: inherit;
+  }
+  #q { width: 260px; }
+  button { padding: 10px 16px; border-radius: 10px; border: 0; background: #1bd96a; color: #000; font-weight: 700; cursor: pointer; font-size: 14px; }
+  button.sec { background: #3a3a40; color: #fff; }
+  label { font-size: 13px; display: flex; align-items: center; gap: 6px; }
+  #status { font-size: 13px; color: #aaa; min-height: 18px; }
+
+  .editor {
+    display: grid; grid-template-columns: 110px 1fr; gap: 8px 12px; align-items: center;
+    width: min(720px, 100%); background: #1f1f23; padding: 16px; border-radius: 12px;
+  }
+  .editor > span { font-size: 13px; color: #aaa; }
+  .editor input[type=text], .editor textarea { width: 100%; }
+  .editor textarea { resize: vertical; min-height: 54px; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .row input[type=text] { flex: 1; min-width: 120px; }
+  .row input[type=range] { flex: 1; }
+  .val { font-size: 13px; color: #fff; min-width: 48px; }
+
+  .stage { padding: 30px; background: repeating-conic-gradient(#3a3a3f 0 25%, #303034 0 50%) 0 0/20px 20px; border-radius: 12px; max-width: 100%; overflow-x: auto; }
+
+  /* ---- Card ---- */
+  #card {
+    display: grid; grid-template-columns: auto 1fr auto; gap: 18px; align-items: start;
+    width: var(--w, 560px); padding: 16px 20px 16px 16px; border-radius: 18px;
+    background: rgba(16,16,18,var(--op,0.88)); color: #b0bac5;
+    font-family: Inter, "Segoe UI", system-ui, sans-serif;
+  }
+  #card .icon { width: 96px; height: 96px; border-radius: 18px; object-fit: cover; background: #222; }
+  #card .mid { min-width: 0; display: flex; flex-direction: column; gap: 6px; padding-top: 2px; }
+  #card .title { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+  #card .name { font-size: 22px; font-weight: 800; color: #fff; }
+  #card .by { font-size: 15px; color: #b0bac5; }
+  #card .by b { font-weight: 500; text-decoration: underline; text-underline-offset: 2px; }
+  #card .desc { font-size: 15px; color: #b0bac5; line-height: 1.35; }
+  #card .tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  #card .tag { display: flex; align-items: center; gap: 5px; font-size: 13px; padding: 4px 10px; border-radius: 999px; background: #26292f; color: #b0bac5; }
+  #card .tag svg { width: 14px; height: 14px; }
+  #card .right { display: flex; flex-direction: column; align-items: flex-end; gap: 12px; padding-top: 4px; white-space: nowrap; }
+  #card .stats { display: flex; gap: 16px; font-size: 16px; color: #b0bac5; }
+  #card .stat { display: flex; align-items: center; gap: 6px; }
+  #card .stat svg, #card .upd svg { width: 18px; height: 18px; }
+  #card .upd { display: flex; align-items: center; gap: 6px; font-size: 16px; }
+</style>
+</head>
+<body>
+  <div class="controls">
+    <input id="q" type="text" placeholder="Mod-Name oder Slug (z.B. sodium)" value="sodium">
+    <button id="go">Auf Modrinth suchen</button>
+    <label>Export-Skalierung
+      <select id="scale"><option>2</option><option selected>3</option><option>4</option></select>
+    </label>
+    <button class="sec" id="dl">PNG speichern</button>
+  </div>
+  <div id="status"></div>
+
+  <div class="editor">
+    <span>Breite</span>
+    <div class="row"><input id="f-width" type="range" min="380" max="1000" step="5" value="560"><span class="val" id="v-width">560px</span></div>
+    <span>Deckkraft</span>
+    <div class="row"><input id="f-op" type="range" min="0.3" max="1" step="0.01" value="0.88"><span class="val" id="v-op">88%</span></div>
+    <span>Icon</span>
+    <div class="row">
+      <input id="f-icon" type="text" placeholder="Bild-URL">
+      <label class="sec" style="cursor:pointer;background:#3a3a40;padding:9px 12px;border-radius:10px">Datei wählen…<input id="f-iconfile" type="file" accept="image/*" hidden></label>
+    </div>
+    <span>Titel</span>        <input id="f-title" type="text">
+    <span>Autor</span>        <input id="f-author" type="text">
+    <span>Beschreibung</span> <textarea id="f-desc"></textarea>
+    <span>Downloads</span>    <input id="f-dl" type="text" placeholder="z.B. 120 oder 1.2M">
+    <span>Follower</span>     <input id="f-fol" type="text">
+    <span>Updated</span>      <input id="f-upd" type="text" placeholder="z.B. Yesterday">
+  </div>
+
+  <div class="stage"><div id="card"></div></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const ICONS = {
+  download: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>',
+  heart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z"/></svg>',
+  history: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v5h5"/><path d="M3.05 13A9 9 0 1 0 6 5.3L3 8"/><path d="M12 7v5l4 2"/></svg>',
+  client: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>',
+  server: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg>',
+  globe: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>',
+  tag: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L2 12V2h10l8.6 8.6a2 2 0 0 1 0 2.8z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>',
+};
+const LOADER_COLORS = { fabric: '#dbb69b', forge: '#959eef', neoforge: '#f99e6b', quilt: '#c796f9', paper: '#eeaaaa', purpur: '#c3abf7', iris: '#8b81e6', optifine: '#c2b3a8', datapack: '#b0bac5' };
+const LOADERS = new Set(Object.keys(LOADER_COLORS).concat(['bukkit','spigot','velocity','bungeecord','waterfall','liteloader','rift','modloader','minecraft','vanilla','canvas']));
+
+const fmt = n => n >= 1e6 ? (n/1e6).toFixed(n>=1e7?0:1).replace(/\.0$/,'')+'M'
+              : n >= 1e3 ? (n/1e3).toFixed(n>=1e4?0:1).replace(/\.0$/,'')+'k' : String(n);
+const NAMES = { neoforge: 'NeoForge', liteloader: 'LiteLoader', bungeecord: 'BungeeCord' };
+const cap = s => NAMES[s] || s.charAt(0).toUpperCase() + s.slice(1).replace(/-/g,' ');
+function ago(date) {
+  const rtf = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
+  const s = (new Date(date) - Date.now()) / 1000;
+  const units = [['year',31536000],['month',2592000],['week',604800],['day',86400],['hour',3600],['minute',60]];
+  for (const [u, sec] of units) if (Math.abs(s) >= sec) return cap(rtf.format(Math.round(s/sec), u));
+  return 'Just now';
+}
+async function toDataURL(url) {
+  try {
+    const b = await (await fetch(url)).blob();
+    return await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); });
+  } catch { return url; }
+}
+
+// Zustand der Karte; Felder <-> state
+let state = { icon: '', title: 'Titel', author: 'Autor', desc: 'Beschreibung', dl: '0', fol: '0', upd: 'Just now', tags: [] };
+const FIELDS = { title: 'f-title', author: 'f-author', desc: 'f-desc', dl: 'f-dl', fol: 'f-fol', upd: 'f-upd' };
+
+function fillFields() {
+  for (const [k, id] of Object.entries(FIELDS)) document.getElementById(id).value = state[k];
+  $('#f-icon').value = state.icon.startsWith('data:') ? '' : state.icon;
+}
+
+function render() {
+  const t = state.tags.map(([i,txt,c]) => `<span class="tag" ${c?`style="color:${c}"`:''}>${i?ICONS[i]:''}<span></span></span>`).join('');
+  $('#card').innerHTML = `
+    ${state.icon ? `<img class="icon">` : '<div class="icon"></div>'}
+    <div class="mid">
+      <div class="title"><span class="name"></span><span class="by">by <b></b></span></div>
+      <div class="desc"></div>
+      <div class="tags">${t}</div>
+    </div>
+    <div class="right">
+      <div class="stats">
+        <span class="stat">${ICONS.download}<span class="n-dl"></span></span>
+        <span class="stat">${ICONS.heart}<span class="n-fol"></span></span>
+      </div>
+      <div class="upd">${ICONS.history}<span class="n-upd"></span></div>
+    </div>`;
+  if (state.icon) $('#card .icon').src = state.icon;
+  $('#card .name').textContent = state.title;
+  $('#card .by b').textContent = state.author;
+  $('#card .desc').textContent = state.desc;
+  $('#card .n-dl').textContent = state.dl;
+  $('#card .n-fol').textContent = state.fol;
+  $('#card .n-upd').textContent = state.upd;
+  $('#card').querySelectorAll('.tag > span').forEach((el, i) => el.textContent = state.tags[i][1]);
+}
+
+async function load() {
+  const q = $('#q').value.trim(); if (!q) return;
+  $('#status').textContent = 'Lade…';
+  try {
+    const r = await fetch('https://api.modrinth.com/v2/search?limit=5&query=' + encodeURIComponent(q));
+    const data = await r.json();
+    const hit = data.hits.find(h => h.slug === q.toLowerCase()) || data.hits[0];
+    if (!hit) throw new Error('Nichts gefunden');
+    const icon = hit.icon_url ? await toDataURL(hit.icon_url) : '';
+
+    let author = hit.author;
+    try {
+      const proj = await (await fetch('https://api.modrinth.com/v2/project/' + hit.project_id)).json();
+      if (proj.organization) {
+        const org = await (await fetch('https://api.modrinth.com/v3/organization/' + proj.organization)).json();
+        if (org.name) author = org.name;
+      }
+    } catch {}
+
+    const tags = [];
+    const env = hit.client_side, srv = hit.server_side;
+    if (env === 'required' && srv === 'unsupported') tags.push(['client','Client']);
+    else if (srv === 'required' && env === 'unsupported') tags.push(['server','Server']);
+    else if (env !== 'unsupported' && srv !== 'unsupported') tags.push(['globe','Client or server']);
+    const cats = hit.display_categories || hit.categories || [];
+    cats.filter(c => !LOADERS.has(c)).forEach(c => tags.push([null, cap(c)]));
+    cats.filter(c => LOADERS.has(c)).forEach(c => tags.push(['tag', cap(c), LOADER_COLORS[c] || '#b0bac5']));
+
+    state = { icon, title: hit.title, author, desc: hit.description,
+              dl: fmt(hit.downloads), fol: fmt(hit.follows), upd: ago(hit.date_modified), tags };
+    fillFields(); render();
+    $('#status').textContent = '';
+  } catch (e) { $('#status').textContent = 'Fehler: ' + e.message; }
+}
+
+// Live-Bearbeitung
+for (const [k, id] of Object.entries(FIELDS))
+  document.getElementById(id).addEventListener('input', e => { state[k] = e.target.value; render(); });
+$('#f-icon').addEventListener('change', async e => {
+  const u = e.target.value.trim();
+  state.icon = u ? await toDataURL(u) : ''; render();
+});
+$('#f-iconfile').addEventListener('change', e => {
+  const f = e.target.files[0]; if (!f) return;
+  const fr = new FileReader(); fr.onload = () => { state.icon = fr.result; $('#f-icon').value = ''; render(); }; fr.readAsDataURL(f);
+});
+$('#f-width').addEventListener('input', e => { $('#card').style.setProperty('--w', e.target.value + 'px'); $('#v-width').textContent = e.target.value + 'px'; });
+$('#f-op').addEventListener('input', e => { $('#card').style.setProperty('--op', e.target.value); $('#v-op').textContent = Math.round(e.target.value*100) + '%'; });
+
+$('#go').onclick = load;
+$('#q').addEventListener('keydown', e => { if (e.key === 'Enter') load(); });
+$('#dl').onclick = async () => {
+  try {
+    const url = await htmlToImage.toPng($('#card'), { pixelRatio: +$('#scale').value });
+    const a = document.createElement('a');
+    a.href = url; a.download = (state.title || 'card') + '-modrinth.png'; a.click();
+  } catch (e) { $('#status').textContent = 'Export-Fehler: ' + e.message; }
+};
+fillFields(); render(); load();
+</script>
+</body>
+</html>

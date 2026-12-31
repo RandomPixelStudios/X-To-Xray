@@ -1,0 +1,3 @@
+rootProject.name = "xtoxray-server-plugins"
+
+include "bukkit", "sponge"

@@ -1,46 +1,38 @@
 package com.xtoxray.client.mixin;
 
+import com.llamalad7.mixinextras.injector.ModifyReturnValue;
+import com.llamalad7.mixinextras.sugar.Local;
 import com.xtoxray.XrayState;
-import net.minecraft.world.level.block.Blocks;
+import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.state.BlockState;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+/**
+ * Sodium chunk meshing. Uses the same filter as the vanilla mixin, so "Render Distance" and
+ * "Render While Moving" behave the same with and without Sodium.
+ */
 @Pseudo
 @Mixin(targets = {"net.caffeinemc.mods.sodium.client.world.LevelSlice"})
 public class MixinSodiumLevelSlice {
-    private static final BlockState AIR = Blocks.AIR.defaultBlockState();
-
-    @Inject(
+    @ModifyReturnValue(
         method = "getBlockState(III)Lnet/minecraft/world/level/block/state/BlockState;",
-        at = @At("RETURN"),
-        cancellable = true,
-        require = 0
+        at = @At("RETURN")
     )
-    private void xtoxray$modifyBlockState(int blockX, int blockY, int blockZ, CallbackInfoReturnable<BlockState> cir) {
-        if (!XrayState.getInstance().isActive()) return;
-        BlockState state = cir.getReturnValue();
-        if (state == null || state.isAir()) return;
-        if (!XrayState.getInstance().isWhitelisted(state.getBlock())) {
-            cir.setReturnValue(AIR);
-        }
+    private BlockState xtoxray$modifyBlockState(BlockState original,
+                                                @Local(argsOnly = true, ordinal = 0) int blockX,
+                                                @Local(argsOnly = true, ordinal = 1) int blockY,
+                                                @Local(argsOnly = true, ordinal = 2) int blockZ) {
+        return XrayState.getInstance().filter(original, blockX, blockY, blockZ);
     }
 
-    @Inject(
+    // If Sodium forwards this to getBlockState(III), the second pass gets air back and returns at once.
+    @ModifyReturnValue(
         method = "getBlockState(Lnet/minecraft/core/BlockPos;)Lnet/minecraft/world/level/block/state/BlockState;",
-        at = @At("RETURN"),
-        cancellable = true,
-        require = 0
+        at = @At("RETURN")
     )
-    private void xtoxray$modifyBlockStateFromPos(net.minecraft.core.BlockPos pos, CallbackInfoReturnable<BlockState> cir) {
-        if (!XrayState.getInstance().isActive()) return;
-        BlockState state = cir.getReturnValue();
-        if (state == null || state.isAir()) return;
-        if (!XrayState.getInstance().isWhitelisted(state.getBlock())) {
-            cir.setReturnValue(AIR);
-        }
+    private BlockState xtoxray$modifyBlockStateFromPos(BlockState original, @Local(argsOnly = true) BlockPos pos) {
+        return XrayState.getInstance().filter(original, pos.getX(), pos.getY(), pos.getZ());
     }
 }

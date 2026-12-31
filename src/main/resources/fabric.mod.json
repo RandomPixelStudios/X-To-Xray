@@ -2,14 +2,15 @@
 	"schemaVersion": 1,
 	"id": "xtoxray",
 	"version": "${version}",
-	"name": "XtoXray",
-	"description": "Simple Xray mod for Minecraft.",
+	"name": "X To Xray",
+	"description": "Simple Xray mod for Minecraft. On servers it only works when the server has X To Xray installed.",
 	"authors": [
 		"Random Pixel Studios"
 	],
 	"contact": {
 		"homepage": "https://modrinth.com/mod/x-to-xray",
-		"sources": "https://modrinth.com/mod/x-to-xray"
+		"sources": "https://github.com/RandomPixelStudios/X-To-Xray",
+		"issues": "https://github.com/RandomPixelStudios/X-To-Xray/issues"
 	},
 	"license": "Apache-2.0",
 	"icon": "assets/xtoxray/icon.png",
@@ -36,6 +37,6 @@
 		"fabricloader": ">=0.19.5",
 		"minecraft": ">=26.1 <26.5",
 		"java": ">=25",
-		"fabric-api": "*"
+		"fabric-api": ">=0.145.1"
 	}
 }

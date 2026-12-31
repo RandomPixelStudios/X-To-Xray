@@ -1,5 +1,6 @@
 package com.xtoxray.client;
 
+import com.xtoxray.XtoXray;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -24,7 +25,7 @@ public final class ModBranding {
 
     private static String version() {
         if (cached == null) {
-            cached = FabricLoader.getInstance().getModContainer("xtoxray")
+            cached = FabricLoader.getInstance().getModContainer(XtoXray.MOD_ID)
                     .map(c -> c.getMetadata().getVersion().getFriendlyString())
                     .orElse("dev");
         }

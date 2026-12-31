@@ -1,0 +1,8 @@
+name: XToXray
+version: "${version}"
+main: com.xtoxray.bukkit.XToXrayPlugin
+api-version: "1.21"
+folia-supported: true
+description: Server side of X To Xray. Allows Xray and the tools for players who have the mod.
+author: Random Pixel Studios
+website: https://modrinth.com/mod/x-to-xray

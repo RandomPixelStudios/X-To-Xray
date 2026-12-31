@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "xtoxray-test",
+  "version": "1",
+  "environment": "client",
+  "entrypoints": {
+    "fabric-client-gametest": [
+      "com.xtoxray.gametest.XrayViewClientTest",
+      "com.xtoxray.gametest.ConfigScreenClientTest",
+      "com.xtoxray.gametest.MoreToolsClientTest",
+      "com.xtoxray.gametest.RealServerClientTest",
+      "com.xtoxray.gametest.ServerRuleClientTest"
+    ]
+  },
+  "mixins": [
+    "xtoxray-test.mixins.json"
+  ]
+}

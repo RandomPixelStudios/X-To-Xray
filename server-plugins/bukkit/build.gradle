@@ -1,0 +1,19 @@
+repositories {
+    maven { url = "https://hub.spigotmc.org/nexus/content/repositories/snapshots/" }
+}
+
+dependencies {
+    compileOnly "org.spigotmc:spigot-api:${spigot_api_version}"
+    // Part of every server; only needed to compile.
+    compileOnly "io.netty:netty-transport:${netty_version}"
+}
+
+// The name shows all supported servers.
+base {
+    archivesName = "xtoxray-server-paper-spigot-purpur-folia"
+}
+
+// Minecraft 1.21 runs on Java 21, and newer servers can load that as well.
+tasks.withType(JavaCompile).configureEach {
+    options.release = 21
+}

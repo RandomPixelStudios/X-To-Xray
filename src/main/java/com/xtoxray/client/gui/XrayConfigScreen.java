@@ -1,617 +1,993 @@
 package com.xtoxray.client.gui;
 
+import com.xtoxray.ConfigData;
 import com.xtoxray.ConfigManager;
 import com.xtoxray.XrayState;
 import com.xtoxray.XtoXray;
-import com.xtoxray.client.XrayToggleHandler;
-import com.xtoxray.hitboxes.HitboxesState;
-import com.xtoxray.plugin.PluginData;
-import com.xtoxray.plugin.PluginState;
-import com.xtoxray.plugin.PluginManager;
-import com.xtoxray.plugin.ExternalPlugin;
-import com.xtoxray.api.plugin.Plugin;
-import com.xtoxray.api.plugin.PluginDescriptor;
-import com.xtoxray.veinminer.VeinminerState;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.List;
-import java.util.Map;
+import com.xtoxray.client.ScreenSwitcher;
+import com.xtoxray.client.VersionCompat;
+import com.xtoxray.client.ServerRule;
+import com.xtoxray.client.XrayController;
+import com.xtoxray.tools.Tool;
+import com.xtoxray.tools.ToolSettings;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.RandomAccessFile;
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Checkbox;
 import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.gui.screens.ConfirmLinkScreen;
+import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.core.Holder;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
-import net.minecraft.world.effect.MobEffectInstance;
-import net.minecraft.world.effect.MobEffects;
+import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
-import java.io.ByteArrayOutputStream;
-import java.io.RandomAccessFile;
-import java.nio.file.Files;
-import java.awt.Toolkit;
-import java.awt.datatransfer.StringSelection;
 
+/**
+ * Config screen: a page with Xray, all tools and the bug report, and the settings of Xray. All edits go to a working copy and are applied on "Done"/Esc (or when the screen is replaced,
+ * e.g. on a disconnect). "Cancel" throws them away.
+ */
 public class XrayConfigScreen extends Screen {
-    private static final int NAV_W = 120;
-    private static final int NAV_Y = 24;
-    private static final int NAV_GAP = 24;
+    private static final int KEY_TAB = VersionCompat.code("key.keyboard.tab");
+    private static final int KEY_PAGEUP = VersionCompat.code("key.keyboard.page.up");
+    private static final int KEY_PAGEDOWN = VersionCompat.code("key.keyboard.page.down");
+    private static final int KEY_HOME = VersionCompat.code("key.keyboard.home");
+    private static final int KEY_END = VersionCompat.code("key.keyboard.end");
+    public enum Tab { TOOLS, XRAY, BUG_REPORT }
+
     private static final int TEXT_WHITE = 0xFFFFFFFF;
     private static final int TEXT_GRAY = 0xFFAAAAAA;
-    private static final int COLUMN_HEADER = 0xFFAAAAAA;
+    private static final int COLOR_ERROR = 0xFFFF5555;
+    private static final int COLOR_OK = 0xFF55FF55;
+    private static final int COLOR_NOTE = 0xFFFFFF55;
     private static final int SEPARATOR = 0x50FFFFFF;
     private static final int SLOT_SIZE = 18;
     private static final int SLOT_GAP = 2;
+    private static final int SLOT_STEP = SLOT_SIZE + SLOT_GAP;
     private static final int SLOT_BG = 0xFF2A2A2A;
     private static final int SLOT_HOVER = 0xFF3A3A3A;
     private static final int SLOT_BORDER = 0xFF555555;
-    private static final int CARD_BG = 0xC01A1A1A;
-    private static final int CARD_BORDER = 0xFF444444;
-    private static final int CARD_SPACING = 5;
+    private static final int SCROLLBAR_W = 4;
+    private static final int MAX_SUGGESTIONS = 4;
+    private static final int MAX_CONTENT_W = 480;
+    private static final int PAGE_Y = 32;
+    private static final int PAGE_BOTTOM = 30;
+    private static final int CARD_GAP = 6;
+    private static final int CARD_W = 140;
+    private static final int CARD_MIN_W = 120;
+    private static final int CARD_MAX_W = 160;
+    private static final int CARD_PAD = 4;
+    private static final int CARD_HEADER = 15;
+    private static final int CARD_BUTTON_H = 20;
+    private static final int CARD_HEADER_BG = 0xFF2A2A2A;
+    /** Pixels per notch of the mouse wheel. */
+    private static final int SCROLL_STEP = 40;
+    private static final int CARD_BG = 0xC0101010;
+    private static final int CARD_BORDER = 0xFF000000;
+    private static final int CARD_EDGE = 0xFF6A6A6A;
+    private static final int LOG_START_Y = 100;
+    private static final int LOG_LINE_HEIGHT = 12;
+    private static final int LOG_MAX_LINES = 1000;
+    /** On the first read only the end of latest.log is loaded; only the last 1000 lines are kept anyway. */
+    private static final int LOG_TAIL_BYTES = 64 * 1024;
 
-    private final String[] baseTabs = {"Xray", "Plugins"};
-    private int selectedTab = 0;
+    private static List<String> allBlockIds;
+    private static MethodHandle superRender;
+    private static MethodHandle superRenderOld;
+    private static boolean superRenderFailed;
+    private static boolean superRenderOldFailed;
+
+    private Tab selectedTab = Tab.TOOLS;
+    private boolean initialized;
+
+    // Working copy, applied in commit()
     private int renderDistance;
     private boolean renderWhileMoving;
     private boolean nightVision;
+    private boolean showPromotions;
+    private final List<Block> whitelist = new ArrayList<>();
+    /** Whitelist IDs of the active profile whose block is not registered; kept so they are not lost. */
+    private final List<String> unresolved = new ArrayList<>();
+    private String profileName;
+    /** Inactive profiles as raw block IDs. */
+    private final Map<String, List<String>> otherProfiles = new HashMap<>();
+    private ToolSettings tools;
+    private final boolean xrayWasOn;
+    private boolean xrayOn;
+    /** Set once Done/Esc/Cancel handled the working copy. */
+    private boolean finished;
+    /** Set while our own confirm dialog is shown; this screen comes back afterwards. */
+    private boolean openingChild;
+
+    // Xray tab
     private EditBox blockInput;
-    private List<Block> whitelistCache;
+    private List<ItemStack> iconCache;
     private int whitelistStartY;
     private int whitelistCols;
     private int whitelistGridY;
+    private int whitelistVisibleRows;
+    private int whitelistScrollRow;
+    private Component inputStatus;
+    private int inputStatusColor;
+    private List<String> suggestions = List.of();
+    private String completion;
 
-    private boolean veinminerEnabled;
-    private int veinminerMaxBlocks;
-    private int veinminerSilkTouchMode;
-    private int veinminerDurabilityCost;
-    private EditBox veinminerBlockInput;
-    private List<Block> veinminerWhitelistCache;
-    private int veinminerWhitelistStartY;
-    private int veinminerWhitelistCols;
-    private int veinminerWhitelistGridY;
+    // List of the tools
+    /** In pixels. */
+    private int pageScroll;
+    private boolean draggingPage;
+    private final List<CardButton> cardButtons = new ArrayList<>();
+    private final Map<Tool, Button> toolToggles = new HashMap<>();
 
-    private boolean hitboxesEnabled;
-    private boolean hitboxesSeeThroughWalls;
-    private int hitboxesMaxDistance;
-    private final boolean[] hitboxesShown = new boolean[HitboxesState.CATEGORY_COUNT];
-    private final int[] hitboxesColors = new int[HitboxesState.CATEGORY_COUNT];
-    private static final int BUG_REPORT_TAB = 1000;
-    private final List<String> logLines = Collections.synchronizedList(new ArrayList<>());
-    private long logFilePosition = 0;
+    // Bug report tab
+    private final ArrayDeque<String> logBuffer = new ArrayDeque<>(); // watcher thread only
+    private final ByteArrayOutputStream pendingLine = new ByteArrayOutputStream(); // watcher thread only
+    private long logFilePosition = -1; // watcher thread only, -1 = nothing read yet
+    private boolean skipPartialLine; // watcher thread only
+    private volatile List<String> logSnapshot = List.of();
+    private final Object logReadLock = new Object();
     private Path logFile;
     private Thread logWatcherThread;
-    private volatile boolean logWatcherRunning = false;
-    private int logScrollY = 0;
-    private String bugReportStatus = "";
-    private int bugReportStatusColor = 0xFFAAAAAA;
+    private volatile int logWatcherGeneration;
+    private int logScrollY;
+    private boolean logFollowTail = true;
+    private final Map<String, RenderedLine> lineCache = new HashMap<>();
+    private int lineCacheWidth = -1;
+    private Component bugReportStatus;
+    private int bugReportStatusColor = TEXT_GRAY;
 
-    private int contentX() {
-        return 10 + NAV_W + 20;
-    }
-
-    private int contentWidth() {
-        return this.width - contentX() - 10;
-    }
-
-    private int sliderWidth() {
-        return Math.min(200, contentWidth());
-    }
-
-    private int cardHeight() {
-        int available = this.height - NAV_Y - 60;
-        int count = Math.max(1, PluginState.getInstance().getPlugins().size());
-        int h = (available - (count - 1) * CARD_SPACING) / count;
-        return Math.max(40, Math.min(80, h));
-    }
-
-    private int iconSize() {
-        return Math.max(16, Math.min(32, cardHeight() - 16));
-    }
-
-    private int pluginContentRight() {
-        return this.width - 10;
-    }
-
-    private int pluginColWidth() {
-        return (pluginContentRight() - contentX()) / 2;
-    }
-
-    private int pluginsInstalledRight() {
-        return contentX() + pluginColWidth() - 5;
-    }
-
-    private int pluginsDownloadX() {
-        return contentX() + pluginColWidth() + 10;
+    private record RenderedLine(String prefix, int prefixWidth, String message, int color) {
     }
 
     public XrayConfigScreen() {
-        super(Component.literal("X to Xray Config"));
+        super(Component.translatable("xtoxray.config.title"));
         XrayState state = XrayState.getInstance();
         this.renderDistance = state.getRenderDistance();
         this.renderWhileMoving = state.isRenderWhileMoving();
         this.nightVision = state.isNightVision();
-        VeinminerState vState = VeinminerState.getInstance();
-        this.veinminerEnabled = vState.isEnabled();
-        this.veinminerMaxBlocks = vState.getMaxBlocks();
-        this.veinminerSilkTouchMode = vState.getSilkTouchMode();
-        this.veinminerDurabilityCost = vState.getDurabilityCost();
-        HitboxesState hState = HitboxesState.getInstance();
-        this.hitboxesEnabled = hState.isEnabled();
-        this.hitboxesSeeThroughWalls = hState.isSeeThroughWalls();
-        this.hitboxesMaxDistance = hState.getMaxDistance();
-        for (int i = 0; i < HitboxesState.CATEGORY_COUNT; i++) {
-            this.hitboxesShown[i] = hState.isShown(i);
-            this.hitboxesColors[i] = hState.getColor(i);
-        }
+        this.showPromotions = state.isShowPromotions();
+        this.whitelist.addAll(state.getWhitelist());
+        this.unresolved.addAll(state.getUnresolvedWhitelist());
+        this.profileName = state.getActiveProfile();
+        this.otherProfiles.putAll(state.getOtherProfiles());
+        this.otherProfiles.remove(profileName);
+        this.tools = state.getTools().copy();
+        this.xrayWasOn = state.isActive();
+        this.xrayOn = xrayWasOn;
+        sortWhitelist();
     }
 
+    private int contentX() {
+        // The log needs all the room it can get.
+        return selectedTab == Tab.BUG_REPORT ? 10 : Math.max(10, (this.width - MAX_CONTENT_W) / 2);
+    }
+
+    private int contentWidth() {
+        return this.width - 2 * contentX();
+    }
+
+    private int sliderWidth() {
+        return Math.min(200, contentWidth() * 3 / 5);
+    }
+
+    @Override
     protected void init() {
-        PluginManager.getInstance().initBuiltin();
-        Path pluginsFolder = Minecraft.getInstance().gameDirectory.toPath().resolve("xtoxray").resolve("plugins");
-        PluginManager.getInstance().loadExternalPlugins(pluginsFolder, null);
-        com.xtoxray.plugin.PluginFolderWatcher.start(pluginsFolder);
-        startLogWatcher();
+        initialized = true;
+        openingChild = false;
+        if (selectedTab == Tab.BUG_REPORT) startLogWatcher();
         populateWidgets();
     }
 
-    private int getPluginTab(String name) {
-        int idx = baseTabs.length;
-        for (PluginData plugin : PluginState.getInstance().getPlugins()) {
-            if (plugin.getName().equals(name)) {
-                return idx;
-            }
-            idx++;
+    public void openTab(Tab tab) {
+        selectedTab = tab;
+        if (tab == Tab.BUG_REPORT) {
+            startLogWatcher();
+        } else {
+            stopLogWatcher();
         }
-        for (Map.Entry<String, Plugin> entry : PluginManager.getInstance().getSidebarTabs().entrySet()) {
-            if (entry.getKey().equals(name)) {
-                return idx;
-            }
-            idx++;
-        }
-        return -1;
+        if (initialized) populateWidgets();
     }
 
-    public void populateWidgets() {
+    private void populateWidgets() {
+        String previousInput = blockInput != null ? blockInput.getValue() : "";
+        boolean inputFocused = blockInput != null && blockInput.isFocused();
         clearWidgets();
         blockInput = null;
-        veinminerBlockInput = null;
-        whitelistCache = new ArrayList<>(XrayState.getInstance().getWhitelist());
-        veinminerWhitelistCache = new ArrayList<>(VeinminerState.getInstance().getWhitelist());
+        toolToggles.clear();
+        cardButtons.clear();
+        refreshIcons();
 
         int cx = contentX();
-        int sw = sliderWidth();
         int cw = contentWidth();
 
-        int navY = NAV_Y;
-        addRenderableWidget(navButton(0, baseTabs[0], navY));
-        navY += NAV_GAP;
-        addRenderableWidget(navButton(1, baseTabs[1], navY));
-        navY += NAV_GAP;
-        for (PluginData plugin : PluginState.getInstance().getPlugins()) {
-            if (plugin.isInstalled()) {
-                addRenderableWidget(navButton(getPluginTab(plugin.getName()), plugin.getName(), navY));
-                navY += NAV_GAP;
-            }
-        }
-        for (Map.Entry<String, Plugin> entry : PluginManager.getInstance().getSidebarTabs().entrySet()) {
-            addRenderableWidget(navButton(getPluginTab(entry.getKey()), entry.getKey(), navY));
-            navY += NAV_GAP;
-        }
-
-        addRenderableWidget(navButton(BUG_REPORT_TAB, "Bug Report", navY));
-        navY += NAV_GAP;
-
-        if (selectedTab == 0) {
+        if (selectedTab == Tab.XRAY) {
             int y = 30;
-            addRenderableWidget(new XraySlider(cx, y, sw, 20,
-                "Render Distance", 1, 64, renderDistance,
+            addRenderableWidget(Button.builder(ToolSettingsScreen.profileLabel(profileName), btn -> {
+                openingChild = true;
+                ScreenSwitcher.open(new ProfileScreen(this, Component.translatable("xtoxray.tool.xray"), new XrayProfiles()));
+            }).pos(cx + sliderWidth() + 4, y).width(Math.min(200, cw - sliderWidth() - 4)).build());
+            addRenderableWidget(new XraySlider(cx, y, sliderWidth(), 20,
+                Component.translatable("xtoxray.config.render_distance"),
+                ConfigData.MIN_RENDER_DISTANCE, ConfigData.MAX_RENDER_DISTANCE, renderDistance,
                 val -> this.renderDistance = val));
             y += 30;
-            addRenderableWidget(Checkbox.builder(Component.literal("Render While Moving"), this.font)
+            addRenderableWidget(Checkbox.builder(Component.translatable("xtoxray.config.render_while_moving"), this.font)
                 .pos(cx, y)
                 .selected(renderWhileMoving)
                 .onValueChange((cb, sel) -> this.renderWhileMoving = sel)
                 .build());
-            y += 25;
-            addRenderableWidget(Checkbox.builder(Component.literal("Night Vision"), this.font)
-                .pos(cx, y)
+            addRenderableWidget(Checkbox.builder(Component.translatable("xtoxray.config.night_vision"), this.font)
+                .pos(cx + cw / 2, y)
                 .selected(nightVision)
                 .onValueChange((cb, sel) -> this.nightVision = sel)
                 .build());
+            y += 25;
+            addRenderableWidget(Checkbox.builder(Component.translatable("xtoxray.config.show_promotions"), this.font)
+                .pos(cx, y)
+                .selected(showPromotions)
+                .onValueChange((cb, sel) -> this.showPromotions = sel)
+                .build());
             y += 35;
             whitelistStartY = y;
-            whitelistCols = Math.max(1, cw / (SLOT_SIZE + SLOT_GAP));
-            whitelistGridY = whitelistStartY + 44;
-            int inputW = Math.max(60, cw - 52);
-            blockInput = new EditBox(this.font, cx, whitelistStartY + 18, inputW, 20, Component.literal("Block ID"));
+            whitelistCols = Math.max(1, (cw - SCROLLBAR_W - 2) / SLOT_STEP);
+            whitelistGridY = whitelistStartY + 56;
+            int gridBottom = this.height - 32;
+            whitelistVisibleRows = Math.max(1, (gridBottom - whitelistGridY) / SLOT_STEP);
+            clampWhitelistScroll();
+
+            int inputW = Math.max(60, cw - 52 - 85);
+            blockInput = new EditBox(this.font, cx, whitelistStartY + 18, inputW, 20, Component.translatable("xtoxray.config.block_id"));
             blockInput.setHint(Component.literal("minecraft:diamond_block"));
-            blockInput.setMaxLength(64);
+            blockInput.setMaxLength(128);
             blockInput.setCanLoseFocus(true);
+            blockInput.setValue(previousInput);
+            blockInput.setResponder(this::onInputChanged);
             addRenderableWidget(blockInput);
+            if (inputFocused) setFocused(blockInput);
             addRenderableWidget(Button.builder(
-                Component.literal("Add"),
+                Component.translatable("xtoxray.config.add"),
                 btn -> addBlockFromInput()
             ).pos(cx + inputW + 5, whitelistStartY + 18).width(47).build());
-            int resetY = whitelistGridY + 15 + ((whitelistCache.size() + whitelistCols - 1) / whitelistCols) * (SLOT_SIZE + SLOT_GAP) + 10;
             addRenderableWidget(Button.builder(
-                Component.literal("Reset to Default"),
+                Component.translatable("xtoxray.config.pick_blocks"),
+                btn -> openBlockPicker()
+            ).pos(cx + inputW + 57, whitelistStartY + 18).width(80).build());
+
+            addRenderableWidget(Button.builder(
+                Component.translatable("xtoxray.config.reset"),
+                btn -> confirmReset()
+            ).pos(cx, this.height - 26).width(Math.min(200, cw)).build());
+        } else if (selectedTab == Tab.TOOLS) {
+            addCardWidgets();
+        } else {
+            addRenderableWidget(Button.builder(
+                Component.translatable("xtoxray.config.bug.open_issue"),
                 btn -> {
-                    XrayState.getInstance().resetToDefault();
-                    this.renderDistance = XrayState.getInstance().getRenderDistance();
-                    this.renderWhileMoving = XrayState.getInstance().isRenderWhileMoving();
-                    this.nightVision = XrayState.getInstance().isNightVision();
-                    populateWidgets();
+                    openingChild = true;
+                    ConfirmLinkScreen.confirmLinkNow(this, java.net.URI.create(XtoXray.ISSUES_URL));
                 }
-            ).pos(cx, resetY).width(Math.min(200, cw)).build());
-        } else if (selectedTab == getPluginTab("Veinminer")) {
-            int y = 30;
-            addRenderableWidget(Checkbox.builder(Component.literal("Enabled"), this.font)
-                .pos(cx, y)
-                .selected(veinminerEnabled)
-                .onValueChange((cb, sel) -> this.veinminerEnabled = sel)
-                .build());
-            y += 30;
-            addRenderableWidget(new XraySlider(cx, y, sw, 20,
-                "Max Blocks", 1, 64, veinminerMaxBlocks,
-                val -> this.veinminerMaxBlocks = val));
-            y += 30;
+            ).pos(cx, 74).width(Math.min(150, cw / 2 - 2)).build());
             addRenderableWidget(Button.builder(
-                Component.literal(VeinminerState.getInstance().getSilkTouchModeName()),
-                btn -> {
-                    VeinminerState.getInstance().cycleSilkTouchMode();
-                    this.veinminerSilkTouchMode = VeinminerState.getInstance().getSilkTouchMode();
-                    populateWidgets();
-                }
-            ).pos(cx, y).width(sw).build());
-            y += 30;
-            addRenderableWidget(new XraySlider(cx, y, sw, 20,
-                "Durability Cost", 0, 10, veinminerDurabilityCost,
-                val -> this.veinminerDurabilityCost = val));
-            y += 30;
-            addRenderableWidget(Button.builder(
-                Component.literal("Reset to Default"),
-                btn -> {
-                    VeinminerState.getInstance().resetToDefault();
-                    this.veinminerEnabled = VeinminerState.getInstance().isEnabled();
-                    this.veinminerMaxBlocks = VeinminerState.getInstance().getMaxBlocks();
-                    this.veinminerSilkTouchMode = VeinminerState.getInstance().getSilkTouchMode();
-                    this.veinminerDurabilityCost = VeinminerState.getInstance().getDurabilityCost();
-                    populateWidgets();
-                }
-            ).pos(cx, y).width(sw).build());
-            y += 35;
-            veinminerWhitelistStartY = y;
-            veinminerWhitelistCols = Math.max(1, cw / (SLOT_SIZE + SLOT_GAP));
-            veinminerWhitelistGridY = veinminerWhitelistStartY + 44;
-            int vmInputW = Math.max(60, cw - 52);
-            veinminerBlockInput = new EditBox(this.font, cx, veinminerWhitelistStartY + 18, vmInputW, 20, Component.literal("Block ID"));
-            veinminerBlockInput.setHint(Component.literal("minecraft:diamond_ore"));
-            veinminerBlockInput.setMaxLength(64);
-            veinminerBlockInput.setCanLoseFocus(true);
-            addRenderableWidget(veinminerBlockInput);
-            addRenderableWidget(Button.builder(
-                Component.literal("Add"),
-                btn -> addVeinminerBlockFromInput()
-            ).pos(cx + vmInputW + 5, veinminerWhitelistStartY + 18).width(47).build());
-        } else if (selectedTab == getPluginTab("Hitboxes")) {
-            int y = 30;
-            addRenderableWidget(Checkbox.builder(Component.literal("Enabled"), this.font)
-                .pos(cx, y)
-                .selected(hitboxesEnabled)
-                .onValueChange((cb, sel) -> this.hitboxesEnabled = sel)
-                .build());
-            y += 30;
-            addRenderableWidget(new XraySlider(cx, y, sw, 20,
-                "Max Distance", 8, 256, hitboxesMaxDistance,
-                val -> this.hitboxesMaxDistance = val));
-            y += 30;
-            addRenderableWidget(Checkbox.builder(Component.literal("See Through Walls"), this.font)
-                .pos(cx, y)
-                .selected(hitboxesSeeThroughWalls)
-                .onValueChange((cb, sel) -> this.hitboxesSeeThroughWalls = sel)
-                .build());
-            y += 30;
-            for (int i = 0; i < HitboxesState.CATEGORY_COUNT; i++) {
-                final int cat = i;
-                addRenderableWidget(Checkbox.builder(Component.literal("Show " + HitboxesState.getInstance().getCategoryName(cat)), this.font)
-                    .pos(cx, y)
-                    .selected(hitboxesShown[cat])
-                    .onValueChange((cb, sel) -> this.hitboxesShown[cat] = sel)
-                    .build());
-                int colorBtnW = Math.min(150, Math.max(60, cw - 160));
-                addRenderableWidget(Button.builder(
-                    Component.literal("Color: " + HitboxesState.getInstance().getColorName(cat)),
-                    btn -> {
-                        HitboxesState.getInstance().cycleColor(cat);
-                        this.hitboxesColors[cat] = HitboxesState.getInstance().getColor(cat);
-                        populateWidgets();
-                    }
-                ).pos(cx + cw - colorBtnW, y).width(colorBtnW).build());
-                y += 25;
-            }
-            y += 10;
-            addRenderableWidget(Button.builder(
-                Component.literal("Reset to Default"),
-                btn -> {
-                    HitboxesState.getInstance().resetToDefault();
-                    this.hitboxesEnabled = HitboxesState.getInstance().isEnabled();
-                    this.hitboxesSeeThroughWalls = HitboxesState.getInstance().isSeeThroughWalls();
-                    this.hitboxesMaxDistance = HitboxesState.getInstance().getMaxDistance();
-                    for (int j = 0; j < HitboxesState.CATEGORY_COUNT; j++) {
-                        this.hitboxesShown[j] = HitboxesState.getInstance().isShown(j);
-                        this.hitboxesColors[j] = HitboxesState.getInstance().getColor(j);
-                    }
-                    populateWidgets();
-                }
-            ).pos(cx, y).width(sw).build());
-        } else if (selectedTab == 1) {
-            int ch = cardHeight();
-            int btnW = Math.min(60, Math.max(40, pluginColWidth() / 4));
-            int i = 0;
-            for (PluginData plugin : PluginState.getInstance().getPlugins()) {
-                int rowY = 30 + 15 + i * (ch + CARD_SPACING);
-                if (plugin.isInstalled()) {
-                    Button installedBtn = Button.builder(
-                        Component.literal("Download"),
-                        btn -> {}
-                    ).pos(pluginsDownloadX() + pluginColWidth() - btnW - 8, rowY + ch - 6 - 20).width(btnW).build();
-                    installedBtn.active = false;
-                    addRenderableWidget(installedBtn);
-                } else {
-                    addRenderableWidget(Button.builder(
-                        Component.literal("Download"),
-                        btn -> {
-                            PluginState.getInstance().install(plugin.getName());
-                            populateWidgets();
-                        }
-                    ).pos(pluginsDownloadX() + pluginColWidth() - btnW - 8, rowY + ch - 6 - 20).width(btnW).build());
-                }
-                i++;
-            }
-            int instY = 30 + 15;
-            for (PluginData plugin : PluginState.getInstance().getPlugins()) {
-                if (plugin.isInstalled()) {
-                    addRenderableWidget(Button.builder(
-                        Component.literal("Delete"),
-                        btn -> {
-                            PluginState.getInstance().uninstall(plugin.getName());
-                            populateWidgets();
-                        }
-                    ).pos(contentX() + pluginColWidth() - btnW - 8, instY + ch - 6 - 20).width(btnW).build());
-                    instY += ch + CARD_SPACING;
-                }
-            }
-            for (ExternalPlugin ext : PluginManager.getInstance().getExternalPlugins()) {
-                int rowY2 = instY;
-                addRenderableWidget(Button.builder(
-                    Component.literal("Folder"),
-                    btn -> {
-                        try {
-                            Path pluginsFolder = Minecraft.getInstance().gameDirectory.toPath().resolve("xtoxray").resolve("plugins");
-                            if (!Files.exists(pluginsFolder)) {
-                                Files.createDirectories(pluginsFolder);
-                            }
-                            if (System.getProperty("os.name").toLowerCase().contains("win")) {
-                                new ProcessBuilder("explorer.exe", pluginsFolder.toAbsolutePath().toString()).start();
-                            } else {
-                                java.awt.Desktop.getDesktop().open(pluginsFolder.toFile());
-                            }
-                        } catch (Exception e) {
-                            XtoXray.LOGGER.error("Failed to open plugins folder", e);
-                        }
-                    }
-                ).pos(pluginsInstalledRight() - btnW - 8, rowY2 + ch - 6 - 20).width(btnW).build());
-                instY += ch + CARD_SPACING;
-            }
+                Component.translatable("xtoxray.config.bug.copy_log"),
+                btn -> copyLogToClipboard()
+            ).pos(cx + Math.min(150, cw / 2 - 2) + 4, 74).width(Math.min(150, cw / 2 - 2)).build());
         }
 
-        else if (selectedTab == BUG_REPORT_TAB) {
+        if (selectedTab != Tab.TOOLS) {
+            addRenderableWidget(Button.builder(Component.translatable("gui.back"), btn -> openTab(Tab.TOOLS))
+                .pos(this.width - 70, 6).width(60).build());
+            return;
         }
-
         addRenderableWidget(Button.builder(
-            Component.literal("Done"),
+            Component.translatable("gui.cancel"),
+            btn -> cancel()
+        ).pos(this.width - 135, 6).width(60).build());
+        addRenderableWidget(Button.builder(
+            Component.translatable("gui.done"),
             btn -> this.onClose()
         ).pos(this.width - 70, 6).width(60).build());
     }
 
-    private Button navButton(int tab, String label, int y) {
-        return Button.builder(
-            Component.literal(label),
-            btn -> {
-                this.selectedTab = tab;
-                populateWidgets();
+    // ---- List of the tools ----
+
+    /** A line of the list: Xray, a tool or the bug report. */
+    private record Entry(String id, Tool tool) {
+        String nameKey() {
+            return "xtoxray.tool." + id;
+        }
+    }
+
+    private static final Entry XRAY_ENTRY = new Entry("xray", null);
+    private static final Entry BUG_ENTRY = new Entry("bug_report", null);
+    private static final List<Entry> ENTRIES = entries();
+
+    private static List<Entry> entries() {
+        List<Entry> entries = new ArrayList<>();
+        entries.add(XRAY_ENTRY);
+        for (Tool tool : Tool.values()) entries.add(new Entry(tool.id, tool));
+        entries.add(BUG_ENTRY);
+        return List.copyOf(entries);
+    }
+
+    /** A button of a card. {@code y} is its place on the page, which is moved by the scroll position. */
+    private record CardButton(Button button, int y) {
+    }
+
+    /** The room for the cards, without the scroll bar. */
+    private int pageWidth() {
+        return this.width - 20 - SCROLLBAR_W - 6;
+    }
+
+    /** As many cards next to each other as fit. In small windows they are a bit smaller, so there are still several. */
+    private int columns() {
+        int cols = (pageWidth() + CARD_GAP) / (CARD_W + CARD_GAP);
+        return cols >= 3 ? cols : Math.max(1, Math.min(3, (pageWidth() + CARD_GAP) / (CARD_MIN_W + CARD_GAP)));
+    }
+
+    private int cardWidth() {
+        return Math.min(CARD_MAX_W, (pageWidth() - (columns() - 1) * CARD_GAP) / columns());
+    }
+
+    private int gridWidth() {
+        return columns() * (cardWidth() + CARD_GAP) - CARD_GAP;
+    }
+
+    private int cardX(int index) {
+        return 10 + (pageWidth() - gridWidth()) / 2 + index % columns() * (cardWidth() + CARD_GAP);
+    }
+
+    /** The pictures are 16:9. */
+    private int cardImageHeight() {
+        return (cardWidth() - 2 * CARD_PAD) * 9 / 16;
+    }
+
+    private int cardHeight() {
+        return CARD_HEADER + CARD_PAD + cardImageHeight() + CARD_PAD + CARD_BUTTON_H + CARD_PAD;
+    }
+
+    /** Where a card is on the whole page. */
+    private int cardPageY(int index) {
+        return index / columns() * (cardHeight() + CARD_GAP);
+    }
+
+    private int pageHeight() {
+        return cardPageY(ENTRIES.size() - 1) + cardHeight();
+    }
+
+    private int viewHeight() {
+        return Math.max(1, this.height - PAGE_BOTTOM - PAGE_Y);
+    }
+
+    private int maxPageScroll() {
+        return Math.max(0, pageHeight() - viewHeight());
+    }
+
+    private void scrollPageTo(int y) {
+        pageScroll = Math.max(0, Math.min(maxPageScroll(), y));
+        for (CardButton b : cardButtons) {
+            int top = PAGE_Y + b.y() - pageScroll;
+            b.button().setY(top);
+            // The ones just outside stay reachable with the Tab key.
+            VersionCompat.setVisible(b.button(), top > PAGE_Y - cardHeight() && top < PAGE_Y + viewHeight() + cardHeight());
+        }
+    }
+
+    private void addCardWidgets() {
+        cardButtons.clear();
+        int w = cardWidth() - 2 * CARD_PAD;
+        // "Configure" is the longer word, so it gets more room.
+        int toggleW = w * 2 / 5;
+        for (int i = 0; i < ENTRIES.size(); i++) {
+            Entry entry = ENTRIES.get(i);
+            int x = cardX(i) + CARD_PAD;
+            int y = cardPageY(i) + cardHeight() - CARD_PAD - CARD_BUTTON_H;
+            if (entry == BUG_ENTRY) {
+                addCardButton(listButton(entry, Component.translatable("xtoxray.tools.open"), x, y, w, btn -> openTab(Tab.BUG_REPORT)), y);
+                continue;
             }
-        ).pos(10, y).width(NAV_W).build();
+            Button toggle = listButton(entry, toggleLabel(isOn(entry)), x, y, toggleW, btn -> {
+                if (entry.tool() == null) xrayOn = !xrayOn;
+                else tools.setEnabled(entry.tool(), !tools.isEnabled(entry.tool()));
+                btn.setMessage(toggleLabel(isOn(entry)));
+            });
+            if (entry.tool() == null) {
+                toggle.active = canToggleXray();
+                if (!toggle.active) toggle.setTooltip(Tooltip.create(Component.translatable("xtoxray.tools.xray_unavailable")));
+            } else {
+                toolToggles.put(entry.tool(), toggle);
+            }
+            addCardButton(toggle, y);
+            addCardButton(listButton(entry, Component.translatable("xtoxray.tools.configure"), x + toggleW + 2, y, w - toggleW - 2, btn -> {
+                if (entry.tool() == null) {
+                    openTab(Tab.XRAY);
+                } else {
+                    openingChild = true;
+                    ScreenSwitcher.open(new ToolSettingsScreen(this, entry.tool(), tools));
+                }
+            }), y);
+        }
+        scrollPageTo(pageScroll);
+        addRenderableWidget(Button.builder(Component.translatable("xtoxray.tools.edit_hud"), btn -> {
+            openingChild = true;
+            ScreenSwitcher.open(new HudEditorScreen(this, tools, null));
+        }).pos(this.width / 2 - 100, this.height - 24).width(200).build());
+    }
+
+    /** Not a renderable widget: the cards draw their buttons themselves, cut off at the edges of the page. */
+    private void addCardButton(Button button, int y) {
+        cardButtons.add(new CardButton(addWidget(button), y));
+    }
+
+    private static Button listButton(Entry entry, Component label, int x, int y, int w, Button.OnPress action) {
+        return Button.builder(label, action).bounds(x, y, w, 20).createNarration(message ->
+            Component.translatable(entry.nameKey()).append(": ").append(message.get())).build();
+    }
+
+    private boolean isOn(Entry entry) {
+        return entry.tool() == null ? xrayOn : tools.isEnabled(entry.tool());
+    }
+
+    /** Xray can only be switched in a world, and on servers only if they have the mod, like with the key. */
+    private static boolean canToggleXray() {
+        Minecraft client = Minecraft.getInstance();
+        return client.player != null && ServerRule.isAllowed();
+    }
+
+    private static Component toggleLabel(boolean on) {
+        return Component.translatable(on ? "options.on" : "options.off").withStyle(on ? ChatFormatting.GREEN : ChatFormatting.GRAY);
+    }
+
+    /** The on/off button of a tool, or null while it is scrolled out of view. */
+    public Button toolToggle(Tool tool) {
+        Button toggle = toolToggles.get(tool);
+        return toggle != null && toggle.getY() >= PAGE_Y && toggle.getY() + CARD_BUTTON_H <= PAGE_Y + viewHeight() ? toggle : null;
+    }
+
+    private void drawPage(GuiGraphicsExtractor gge, int mouseX, int mouseY) {
+        gge.enableScissor(0, PAGE_Y, this.width, PAGE_Y + viewHeight());
+        for (int i = 0; i < ENTRIES.size(); i++) {
+            int y = PAGE_Y + cardPageY(i) - pageScroll;
+            if (y + cardHeight() > PAGE_Y && y < PAGE_Y + viewHeight()) drawCard(gge, ENTRIES.get(i), cardX(i), y, mouseX, mouseY);
+        }
+        for (CardButton b : cardButtons) VersionCompat.render(b.button(), gge, mouseX, mouseY);
+        gge.disableScissor();
+        if (maxPageScroll() == 0) return;
+        int trackX = scrollbarX();
+        int thumbH = thumbHeight();
+        int thumbY = PAGE_Y + (viewHeight() - thumbH) * pageScroll / maxPageScroll();
+        gge.fill(trackX, PAGE_Y, trackX + SCROLLBAR_W, PAGE_Y + viewHeight(), SLOT_BG);
+        gge.fill(trackX, thumbY, trackX + SCROLLBAR_W, thumbY + thumbH, draggingPage ? TEXT_WHITE : CARD_EDGE);
+    }
+
+    private int scrollbarX() {
+        return cardX(0) + gridWidth() + 6;
+    }
+
+    private int thumbHeight() {
+        return Math.min(viewHeight(), Math.max(16, viewHeight() * viewHeight() / pageHeight()));
+    }
+
+    private void dragPage(double mouseY) {
+        double free = Math.max(1, viewHeight() - thumbHeight());
+        scrollPageTo((int) Math.round((mouseY - PAGE_Y - thumbHeight() / 2.0) / free * maxPageScroll()));
+    }
+
+    private boolean isInView(double mouseY) {
+        return mouseY >= PAGE_Y && mouseY < PAGE_Y + viewHeight();
+    }
+
+    /** Frame, name and picture. */
+    private void drawCard(GuiGraphicsExtractor gge, Entry entry, int x, int y, int mouseX, int mouseY) {
+        int w = cardWidth();
+        gge.fill(x, y, x + w, y + cardHeight(), CARD_BG);
+        gge.fill(x + 1, y + 1, x + w - 1, y + CARD_HEADER, CARD_HEADER_BG);
+        gge.outline(x, y, w, cardHeight(), CARD_EDGE);
+        gge.fill(x + 1, y + CARD_HEADER, x + w - 1, y + CARD_HEADER + 1, CARD_EDGE);
+        String name = truncate(Component.translatable(entry.nameKey()).getString(), w - 2 * CARD_PAD);
+        gge.centeredText(this.font, name, x + w / 2, y + 4, TEXT_WHITE);
+
+        int ix = x + CARD_PAD;
+        int iy = y + CARD_HEADER + CARD_PAD;
+        int iw = w - 2 * CARD_PAD;
+        int ih = cardImageHeight();
+        gge.blit(Identifier.fromNamespaceAndPath(XtoXray.MOD_ID, "textures/gui/tools/" + entry.id() + ".png"),
+            ix, iy, ix + iw, iy + ih, 0, 1, 0, 1);
+        gge.outline(ix - 1, iy - 1, iw + 2, ih + 2, CARD_BORDER);
+
+        if (isInView(mouseY) && !draggingPage && mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < iy + ih) {
+            List<FormattedCharSequence> lines = new ArrayList<>(this.font.split(Component.translatable(entry.nameKey() + ".desc"), 170));
+            if (entry != BUG_ENTRY) {
+                lines.addAll(this.font.split(Component.translatable("xtoxray.tools.restricted").withStyle(ChatFormatting.GRAY), 170));
+            }
+            gge.setTooltipForNextFrame(this.font, lines, mouseX, mouseY);
+        }
+    }
+
+    // ---- Profiles ----
+
+    private List<String> profileNames() {
+        List<String> names = new ArrayList<>(otherProfiles.keySet());
+        names.add(profileName);
+        names.sort(ConfigData.PROFILE_ORDER);
+        return names;
+    }
+
+    /** Puts the active profile's blocks away and loads another profile into the working copy. */
+    private void loadProfile(String name, List<String> ids) {
+        whitelist.clear();
+        unresolved.clear();
+        Set<Block> blocks = new LinkedHashSet<>();
+        ConfigManager.resolve(ids, blocks, unresolved);
+        whitelist.addAll(blocks);
+        sortWhitelist();
+        profileName = name;
+        whitelistScrollRow = 0;
+        inputStatus = null;
+    }
+
+    private void stashActiveProfile() {
+        otherProfiles.put(profileName, ConfigManager.idsOf(whitelist, unresolved));
+    }
+
+    /** The whitelist profiles of Xray. */
+    private final class XrayProfiles implements ProfileStore {
+        @Override
+        public String active() {
+            return profileName;
+        }
+
+        @Override
+        public List<String> names() {
+            return profileNames();
+        }
+
+        @Override
+        public void select(String name) {
+            if (name.equals(profileName) || !otherProfiles.containsKey(name)) return;
+            stashActiveProfile();
+            loadProfile(name, otherProfiles.remove(name));
+        }
+
+        @Override
+        public void create(String name, boolean copy) {
+            List<String> ids = copy ? ConfigManager.idsOf(whitelist, unresolved) : List.of();
+            stashActiveProfile();
+            loadProfile(name, ids);
+        }
+
+        @Override
+        public void rename(String name) {
+            if (!otherProfiles.containsKey(name)) profileName = name;
+        }
+
+        @Override
+        public void delete() {
+            if (otherProfiles.isEmpty()) return;
+            List<String> names = profileNames();
+            int index = names.indexOf(profileName);
+            String next = names.get(index > 0 ? index - 1 : 1);
+            loadProfile(next, otherProfiles.remove(next));
+        }
+    }
+
+    // ---- Whitelist ----
+
+    private static String idOf(Block block) {
+        return BuiltInRegistries.BLOCK.getKey(block).toString();
+    }
+
+    private void sortWhitelist() {
+        whitelist.sort(Comparator.comparing(XrayConfigScreen::idOf));
+    }
+
+    private void refreshIcons() {
+        if (Minecraft.getInstance().level == null) {
+            // Item data is only bound once a world is loaded; creating a stack earlier crashes.
+            iconCache = null;
+            return;
+        }
+        List<ItemStack> icons = new ArrayList<>(whitelist.size());
+        for (Block block : whitelist) {
+            icons.add(iconFor(block));
+        }
+        iconCache = icons;
+    }
+
+    /** Blocks without an item (water, lava, ...) get a stand-in icon instead of an empty slot. */
+    static ItemStack iconFor(Block block) {
+        if (block.asItem() != Items.AIR) return new ItemStack(block);
+        if (block == Blocks.WATER) return new ItemStack(Items.WATER_BUCKET);
+        if (block == Blocks.LAVA) return new ItemStack(Items.LAVA_BUCKET);
+        return new ItemStack(Items.BARRIER);
+    }
+
+    private int whitelistTotalRows() {
+        int cols = Math.max(1, whitelistCols);
+        return (whitelist.size() + cols - 1) / cols;
+    }
+
+    private void clampWhitelistScroll() {
+        int maxScroll = Math.max(0, whitelistTotalRows() - whitelistVisibleRows);
+        whitelistScrollRow = Math.max(0, Math.min(whitelistScrollRow, maxScroll));
+    }
+
+    private static List<String> allBlockIds() {
+        if (allBlockIds == null) {
+            List<String> ids = new ArrayList<>();
+            for (Identifier id : BuiltInRegistries.BLOCK.keySet()) {
+                String s = id.toString();
+                if (!s.equals("minecraft:air") && !s.equals("minecraft:cave_air") && !s.equals("minecraft:void_air")) {
+                    ids.add(s);
+                }
+            }
+            // Vanilla blocks first, then mods.
+            ids.sort(Comparator.comparing((String s) -> !s.startsWith("minecraft:")).thenComparing(s -> s));
+            allBlockIds = List.copyOf(ids);
+        }
+        return allBlockIds;
+    }
+
+    private static String normalizeInput(String raw) {
+        return raw.trim().toLowerCase(Locale.ROOT);
+    }
+
+    private void onInputChanged(String raw) {
+        inputStatus = null;
+        completion = null;
+        String text = normalizeInput(raw);
+        List<String> found = new ArrayList<>();
+        if (!text.isEmpty()) {
+            for (String id : allBlockIds()) {
+                boolean match = text.contains(":") ? id.startsWith(text) : id.substring(id.indexOf(':') + 1).startsWith(text);
+                if (match) {
+                    found.add(id);
+                    if (found.size() >= MAX_SUGGESTIONS) break;
+                }
+            }
+        }
+        suggestions = found;
+        if (blockInput == null) return;
+        if (!found.isEmpty()) {
+            String first = found.get(0);
+            String full = !text.contains(":") && first.startsWith("minecraft:") ? first.substring("minecraft:".length()) : first;
+            if (full.startsWith(text) && full.length() > text.length() && raw.equals(text)) {
+                completion = full;
+                blockInput.setSuggestion(full.substring(text.length()));
+                return;
+            }
+        }
+        blockInput.setSuggestion(null);
     }
 
     private void addBlockFromInput() {
         if (blockInput == null) return;
-        String text = blockInput.getValue().trim();
+        String text = normalizeInput(blockInput.getValue());
         if (text.isEmpty()) return;
-        Identifier id;
-        if (text.contains(":")) {
-            id = Identifier.parse(text);
-        } else {
-            id = Identifier.parse("minecraft:" + text);
-        }
-        if (BuiltInRegistries.BLOCK.containsKey(id)) {
-            Block block = BuiltInRegistries.BLOCK.get(id).map(ref -> ref.value()).orElse(Blocks.AIR);
-            if (block != Blocks.AIR) {
-                XrayState.getInstance().addToWhitelist(block);
-                blockInput.setValue("");
-                populateWidgets();
-            }
-        }
-    }
-
-    private void addVeinminerBlockFromInput() {
-        if (veinminerBlockInput == null) return;
-        String text = veinminerBlockInput.getValue().trim();
-        if (text.isEmpty()) return;
-        Identifier id;
-        if (text.contains(":")) {
-            id = Identifier.parse(text);
-        } else {
-            id = Identifier.parse("minecraft:" + text);
-        }
-        if (BuiltInRegistries.BLOCK.containsKey(id)) {
-            Block block = BuiltInRegistries.BLOCK.get(id).map(ref -> ref.value()).orElse(Blocks.AIR);
-            if (block != Blocks.AIR) {
-                VeinminerState.getInstance().addToWhitelist(block);
-                veinminerBlockInput.setValue("");
-                populateWidgets();
-            }
-        }
-    }
-
-    private void importPluginFromFile(Path sourcePath) {
-        new Thread(() -> {
-            try {
-                Path pluginsFolder = Minecraft.getInstance().gameDirectory.toPath().resolve("xtoxray").resolve("plugins");
-                if (!Files.exists(pluginsFolder)) {
-                    Files.createDirectories(pluginsFolder);
-                }
-                String fileName = sourcePath.getFileName().toString();
-                if (!fileName.toLowerCase().endsWith(".jar")) {
-                    fileName = fileName + ".jar";
-                }
-                final String finalFileName = fileName;
-                Path dest = pluginsFolder.resolve(finalFileName);
-                Files.copy(sourcePath, dest, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                PluginManager.getInstance().loadExternalPlugins(pluginsFolder, null);
-                Minecraft.getInstance().execute(() -> {
-                    populateWidgets();
-                });
-            } catch (Exception e) {
-                XtoXray.LOGGER.error("Failed to import plugin from {}", sourcePath, e);
-                Minecraft.getInstance().execute(() -> {
-                    bugReportStatus = "Failed to import plugin.";
-                    bugReportStatusColor = 0xFFFF5555;
-                    populateWidgets();
-                });
-            }
-        }).start();
-    }
-
-    @Override
-    public void onFilesDrop(List<Path> paths) {
-        if (paths == null || paths.isEmpty()) {
-            super.onFilesDrop(paths);
+        Identifier id = Identifier.tryParse(text.contains(":") ? text : "minecraft:" + text);
+        if (id == null) {
+            setInputStatus(Component.translatable("xtoxray.config.status.invalid", text), COLOR_ERROR);
             return;
         }
-        if (selectedTab == 1) {
-            for (Path path : paths) {
-                String name = path.getFileName().toString();
-                if (name.toLowerCase().endsWith(".jar")) {
-                    importPluginFromFile(path);
-                    return;
-                }
-            }
+        Block block = BuiltInRegistries.BLOCK.get(id).map(Holder::value).orElse(Blocks.AIR);
+        if (block.defaultBlockState().isAir()) {
+            setInputStatus(Component.translatable("xtoxray.config.status.unknown", id.toString()), COLOR_ERROR);
             return;
         }
-        super.onFilesDrop(paths);
+        if (whitelist.contains(block)) {
+            setInputStatus(Component.translatable("xtoxray.config.status.duplicate", block.getName()), COLOR_NOTE);
+            return;
+        }
+        whitelist.add(block);
+        sortWhitelist();
+        blockInput.setValue("");
+        populateWidgets();
+        setInputStatus(Component.translatable("xtoxray.config.status.added", block.getName()), COLOR_OK);
     }
 
-    public void onClose() {
-        stopLogWatcher();
+    private void openBlockPicker() {
+        openingChild = true;
+        ScreenSwitcher.open(new BlockPickerScreen(this, profileName, new LinkedHashSet<>(whitelist), picked -> {
+            long added = picked.stream().filter(b -> !whitelist.contains(b)).count();
+            long removed = whitelist.stream().filter(b -> !picked.contains(b)).count();
+            whitelist.clear();
+            whitelist.addAll(picked);
+            sortWhitelist();
+            clampWhitelistScroll();
+            setInputStatus(Component.translatable("xtoxray.config.status.picked", added, removed), TEXT_GRAY);
+        }));
+    }
+
+    private void setInputStatus(Component message, int color) {
+        inputStatus = message;
+        inputStatusColor = color;
+    }
+
+    private void confirmReset() {
+        openingChild = true;
+        ScreenSwitcher.open(new ConfirmScreen(confirmed -> {
+            if (confirmed) {
+                renderDistance = ConfigData.DEFAULT_RENDER_DISTANCE;
+                renderWhileMoving = ConfigData.DEFAULT_RENDER_WHILE_MOVING;
+                nightVision = ConfigData.DEFAULT_NIGHT_VISION;
+                showPromotions = ConfigData.DEFAULT_SHOW_PROMOTIONS;
+                whitelist.clear();
+                whitelist.addAll(XrayState.getDefaultWhitelist());
+                sortWhitelist();
+                unresolved.clear();
+                whitelistScrollRow = 0;
+            }
+            ScreenSwitcher.open(this);
+        }, Component.translatable("xtoxray.config.reset.title"), Component.translatable("xtoxray.config.reset.message", profileName)));
+    }
+
+    // ---- Closing ----
+
+    /** Applies the working copy to the live state, saves it and refreshes the world if Xray is on. */
+    private void commit() {
         XrayState state = XrayState.getInstance();
+        boolean switched = xrayOn != xrayWasOn && xrayOn != state.isActive() && canToggleXray();
+        // Off before the settings change, because the old ones say which part of the world has to be rebuilt.
+        if (switched && !xrayOn) XrayController.disable(Minecraft.getInstance(), true);
+        int previousRenderDistance = state.getRenderDistance();
         state.setRenderDistance(this.renderDistance);
         state.setRenderWhileMoving(this.renderWhileMoving);
         state.setNightVision(this.nightVision);
-        VeinminerState vState = VeinminerState.getInstance();
-        vState.setEnabled(this.veinminerEnabled);
-        vState.setMaxBlocks(this.veinminerMaxBlocks);
-        vState.setSilkTouchMode(this.veinminerSilkTouchMode);
-        vState.setDurabilityCost(this.veinminerDurabilityCost);
-        HitboxesState hState = HitboxesState.getInstance();
-        hState.setEnabled(this.hitboxesEnabled);
-        hState.setSeeThroughWalls(this.hitboxesSeeThroughWalls);
-        hState.setMaxDistance(this.hitboxesMaxDistance);
-        for (int i = 0; i < HitboxesState.CATEGORY_COUNT; i++) {
-            hState.setShown(i, this.hitboxesShown[i]);
-            hState.setColor(i, this.hitboxesColors[i]);
+        state.setShowPromotions(this.showPromotions);
+        state.setWhitelist(this.whitelist);
+        state.setUnresolvedWhitelist(this.unresolved);
+        state.setActiveProfile(this.profileName);
+        Map<String, List<String>> others = new LinkedHashMap<>();
+        for (String name : profileNames()) {
+            if (!name.equals(profileName)) others.put(name, otherProfiles.get(name));
         }
-        Minecraft mc = Minecraft.getInstance();
-        if (state.isActive() && mc.player != null) {
-            if (state.isNightVision()) {
-                mc.player.addEffect(new MobEffectInstance(MobEffects.NIGHT_VISION, -1, 0, false, false, false));
-            } else {
-                mc.player.removeEffect(MobEffects.NIGHT_VISION);
-            }
-            XrayToggleHandler.rebuildAllSections(mc);
-        }
-        super.onClose();
+        state.setOtherProfiles(others);
+        state.setTools(this.tools);
+        XrayController.onSettingsChanged(Minecraft.getInstance(), previousRenderDistance);
+        if (switched && xrayOn) XrayController.enable(Minecraft.getInstance());
         ConfigManager.save();
     }
 
+    /** "Done" and Esc: keep the changes. In the settings of Xray and in the bug report, Esc goes back to the list. */
+    @Override
+    public void onClose() {
+        if (selectedTab != Tab.TOOLS) {
+            openTab(Tab.TOOLS);
+            return;
+        }
+        if (!finished) {
+            finished = true;
+            commit();
+        }
+        super.onClose();
+    }
+
+    private void cancel() {
+        finished = true;
+        super.onClose();
+    }
+
+    /** Called on every screen change, also on disconnect/kick where onClose() is skipped. */
+    @Override
+    public void removed() {
+        stopLogWatcher();
+        if (!openingChild && !finished) {
+            finished = true;
+            commit();
+        }
+        super.removed();
+    }
+
+    // ---- Input ----
+
+    @Override
+    public boolean keyPressed(KeyEvent event) {
+        if (blockInput != null && blockInput.isFocused()) {
+            if (event.isConfirmation()) {
+                addBlockFromInput();
+                return true;
+            }
+            if (event.key() == KEY_TAB && completion != null) {
+                blockInput.setValue(completion);
+                blockInput.moveCursorToEnd(false);
+                return true;
+            }
+        }
+        if (selectedTab == Tab.TOOLS) {
+            int key = event.key();
+            int target = key == KEY_PAGEUP ? pageScroll - viewHeight() + SCROLL_STEP
+                : key == KEY_PAGEDOWN ? pageScroll + viewHeight() - SCROLL_STEP
+                : key == KEY_HOME ? 0
+                : key == KEY_END ? maxPageScroll()
+                : -1000;
+            if (target != -1000) {
+                scrollPageTo(target);
+                return true;
+            }
+        }
+        boolean handled = super.keyPressed(event);
+        // Follow the focus when it moves to a button outside of the view (Tab and arrow keys).
+        for (CardButton b : cardButtons) {
+            if (selectedTab != Tab.TOOLS || getFocused() != b.button()) continue;
+            int cardTop = b.y() + CARD_PAD + CARD_BUTTON_H - cardHeight();
+            if (cardTop < pageScroll) scrollPageTo(cardTop);
+            else if (cardTop + cardHeight() > pageScroll + viewHeight()) scrollPageTo(cardTop + cardHeight() - viewHeight());
+            break;
+        }
+        return handled;
+    }
+
+    @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-        double mx = event.x();
-        double my = event.y();
-
-        if (selectedTab == 0 && whitelistCache != null && !whitelistCache.isEmpty()) {
-            int startX = contentX();
-            int gridTop = whitelistGridY;
-            if (mx >= startX && my >= gridTop) {
-                int col = (int) ((mx - startX) / (SLOT_SIZE + SLOT_GAP));
-                int row = (int) ((my - gridTop) / (SLOT_SIZE + SLOT_GAP));
-                if (col >= 0 && col < whitelistCols) {
-                    int index = row * whitelistCols + col;
-                    if (index >= 0 && index < whitelistCache.size()) {
-                        int slotX = startX + col * (SLOT_SIZE + SLOT_GAP);
-                        int slotY = gridTop + row * (SLOT_SIZE + SLOT_GAP);
-                        if (mx >= slotX && mx < slotX + SLOT_SIZE && my >= slotY && my < slotY + SLOT_SIZE) {
-                            XrayState.getInstance().removeFromWhitelist(whitelistCache.get(index));
-                            populateWidgets();
-                            return true;
-                        }
-                    }
-                }
+        if (selectedTab == Tab.TOOLS) {
+            if (VersionCompat.isLeftMouse(event) && isInView(event.y()) && maxPageScroll() > 0
+                && event.x() >= scrollbarX() - 2 && event.x() < scrollbarX() + SCROLLBAR_W + 4) {
+                draggingPage = true;
+                dragPage(event.y());
+                return true;
+            }
+            if (!isInView(event.y())) {
+                // The part of a card that is cut off must not react.
+                for (CardButton b : cardButtons) VersionCompat.setVisible(b.button(), false);
+                boolean handled = super.mouseClicked(event, doubleClick);
+                if (selectedTab == Tab.TOOLS) scrollPageTo(pageScroll);
+                return handled;
             }
         }
-
-        if (selectedTab == getPluginTab("Veinminer") && veinminerWhitelistCache != null && !veinminerWhitelistCache.isEmpty()) {
-            int startX = contentX();
-            int gridTop = veinminerWhitelistGridY;
-            if (mx >= startX && my >= gridTop) {
-                int col = (int) ((mx - startX) / (SLOT_SIZE + SLOT_GAP));
-                int row = (int) ((my - gridTop) / (SLOT_SIZE + SLOT_GAP));
-                if (col >= 0 && col < veinminerWhitelistCols) {
-                    int index = row * veinminerWhitelistCols + col;
-                    if (index >= 0 && index < veinminerWhitelistCache.size()) {
-                        int slotX = startX + col * (SLOT_SIZE + SLOT_GAP);
-                        int slotY = gridTop + row * (SLOT_SIZE + SLOT_GAP);
-                        if (mx >= slotX && mx < slotX + SLOT_SIZE && my >= slotY && my < slotY + SLOT_SIZE) {
-                            VeinminerState.getInstance().removeFromWhitelist(veinminerWhitelistCache.get(index));
-                            populateWidgets();
-                            return true;
-                        }
-                    }
-                }
-            }
+        int index = slotIndexAt(event.x(), event.y());
+        if (index >= 0) {
+            Block removed = whitelist.remove(index);
+            populateWidgets();
+            setInputStatus(Component.translatable("xtoxray.config.status.removed", removed.getName()), TEXT_GRAY);
+            return true;
         }
-
         return super.mouseClicked(event, doubleClick);
     }
 
-    private void drawWhitelist(GuiGraphicsExtractor gge, List<Block> cache, int startY, int gridY, int cols, int mouseX, int mouseY) {
+    @Override
+    public boolean mouseDragged(MouseButtonEvent event, double deltaX, double deltaY) {
+        if (!draggingPage) return super.mouseDragged(event, deltaX, deltaY);
+        dragPage(event.y());
+        return true;
+    }
+
+    @Override
+    public boolean mouseReleased(MouseButtonEvent event) {
+        draggingPage = false;
+        return super.mouseReleased(event);
+    }
+
+    /** Index into the whitelist of the slot under the mouse, or -1. */
+    private int slotIndexAt(double mx, double my) {
+        if (selectedTab != Tab.XRAY || whitelist.isEmpty()) return -1;
+        int startX = contentX();
+        if (mx < startX || my < whitelistGridY) return -1;
+        int col = (int) ((mx - startX) / SLOT_STEP);
+        int row = (int) ((my - whitelistGridY) / SLOT_STEP);
+        if (col >= whitelistCols || row >= whitelistVisibleRows) return -1;
+        int slotX = startX + col * SLOT_STEP;
+        int slotY = whitelistGridY + row * SLOT_STEP;
+        if (mx >= slotX + SLOT_SIZE || my >= slotY + SLOT_SIZE) return -1;
+        int index = (row + whitelistScrollRow) * whitelistCols + col;
+        return index < whitelist.size() ? index : -1;
+    }
+
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double deltaX, double deltaY) {
+        if (selectedTab == Tab.BUG_REPORT) {
+            int maxScroll = logMaxScroll(logSnapshot.size());
+            logScrollY = (int) Math.max(0, Math.min(logScrollY - deltaY * 10, maxScroll));
+            logFollowTail = logScrollY >= maxScroll;
+            return true;
+        }
+        if (selectedTab == Tab.TOOLS) {
+            scrollPageTo(pageScroll - (int) Math.round(deltaY * SCROLL_STEP));
+            return true;
+        }
+        if (selectedTab == Tab.XRAY && mouseY >= whitelistGridY) {
+            whitelistScrollRow -= (int) Math.signum(deltaY);
+            clampWhitelistScroll();
+            return true;
+        }
+        return super.mouseScrolled(mouseX, mouseY, deltaX, deltaY);
+    }
+
+    // ---- Rendering ----
+
+    /** Render entry point from Minecraft 26.4 on. Overrides at runtime only, so there is no @Override. */
+    public void extractRenderState(GuiGraphicsExtractor gge) {
+        extractContents(gge, GuiCompat.mouseX(), GuiCompat.mouseY());
+        if (superRenderFailed) return;
+        try {
+            if (superRender == null) superRender = GuiCompat.superRender(MethodHandles.lookup(), XrayConfigScreen.class);
+            superRender.invoke(this, gge);
+        } catch (Throwable t) {
+            if (t instanceof VirtualMachineError fatal) throw fatal;
+            superRenderFailed = true;
+            XtoXray.LOGGER.warn("Screen render failed, widgets will not be drawn", t);
+        }
+    }
+
+    /** Render entry point before Minecraft 26.4. */
+    public void extractRenderState(GuiGraphicsExtractor gge, int mouseX, int mouseY, float delta) {
+        extractContents(gge, mouseX, mouseY);
+        if (superRenderOldFailed) return;
+        try {
+            if (superRenderOld == null) superRenderOld = GuiCompat.superRenderOld(MethodHandles.lookup(), XrayConfigScreen.class);
+            superRenderOld.invoke(this, gge, mouseX, mouseY, delta);
+        } catch (Throwable t) {
+            if (t instanceof VirtualMachineError fatal) throw fatal;
+            superRenderOldFailed = true;
+            XtoXray.LOGGER.warn("Screen render failed, widgets will not be drawn", t);
+        }
+    }
+
+    private void extractContents(GuiGraphicsExtractor gge, int mouseX, int mouseY) {
+        int cx = contentX();
+        gge.centeredText(this.font, this.title, this.width / 2, 4, TEXT_WHITE);
+        if (selectedTab == Tab.XRAY) {
+            gge.text(this.font, Component.translatable("xtoxray.config.xray_settings"), cx, 30 - 14, TEXT_WHITE);
+            drawWhitelist(gge, mouseX, mouseY);
+        } else if (selectedTab == Tab.TOOLS) {
+            if (this.minecraft.player != null && !ServerRule.isAllowed()) {
+                Component blocked = Component.translatable("xtoxray.tools.blocked");
+                gge.text(this.font, truncate(blocked.getString(), this.width - 155), 10, 18, COLOR_ERROR);
+            }
+            drawPage(gge, mouseX, mouseY);
+        } else {
+            drawBugReport(gge);
+        }
+    }
+
+    private void drawWhitelist(GuiGraphicsExtractor gge, int mouseX, int mouseY) {
         int cx = contentX();
         int cw = contentWidth();
-        gge.text(this.font, "Whitelist", cx, startY - 2, COLUMN_HEADER);
+        int startY = whitelistStartY;
+        gge.text(this.font, Component.translatable("xtoxray.config.whitelist_profile", profileName, whitelist.size()), cx, startY - 2, TEXT_GRAY);
         gge.fill(cx, startY + 10, cx + cw, startY + 11, SEPARATOR);
-        if (cache == null) {
-            return;
+
+        int infoY = startY + 42;
+        if (inputStatus != null) {
+            gge.text(this.font, inputStatus, cx, infoY, inputStatusColor);
+        } else if (!suggestions.isEmpty()) {
+            String line = this.font.plainSubstrByWidth(String.join("  ", suggestions), cw);
+            gge.text(this.font, line, cx, infoY, TEXT_GRAY);
         }
-        for (int i = 0; i < cache.size(); i++) {
-            int col = i % cols;
-            int row = i / cols;
-            int x = cx + col * (SLOT_SIZE + SLOT_GAP);
-            int y = gridY + row * (SLOT_SIZE + SLOT_GAP);
+
+        int first = whitelistScrollRow * whitelistCols;
+        int last = Math.min(whitelist.size(), first + whitelistVisibleRows * whitelistCols);
+        for (int i = first; i < last; i++) {
+            int col = (i - first) % whitelistCols;
+            int row = (i - first) / whitelistCols;
+            int x = cx + col * SLOT_STEP;
+            int y = whitelistGridY + row * SLOT_STEP;
             boolean hovered = mouseX >= x && mouseX < x + SLOT_SIZE && mouseY >= y && mouseY < y + SLOT_SIZE;
             gge.fill(x, y, x + SLOT_SIZE, y + SLOT_SIZE, SLOT_BG);
             gge.fill(x, y, x + SLOT_SIZE, y + 1, SLOT_BORDER);
@@ -621,201 +997,155 @@ public class XrayConfigScreen extends Screen {
             if (hovered) {
                 gge.fill(x + 1, y + 1, x + SLOT_SIZE - 1, y + SLOT_SIZE - 1, SLOT_HOVER);
             }
-            gge.item(new ItemStack(cache.get(i)), x + 1, y + 1);
+            Block block = whitelist.get(i);
+            if (iconCache != null && i < iconCache.size()) {
+                gge.item(iconCache.get(i), x + 1, y + 1);
+            } else {
+                // No world loaded yet: show the first letters of the block ID instead of an icon.
+                String path = idOf(block);
+                path = path.substring(path.indexOf(':') + 1);
+                gge.text(this.font, path.substring(0, Math.min(2, path.length())), x + 3, y + 5, TEXT_WHITE);
+            }
             if (hovered) {
-                gge.setTooltipForNextFrame(this.font, cache.get(i).getName(), mouseX, mouseY);
+                gge.setTooltipForNextFrame(this.font, List.of(block.getName(),
+                    Component.translatable("xtoxray.config.click_to_remove").withStyle(ChatFormatting.GRAY)),
+                    Optional.empty(), mouseX, mouseY);
             }
         }
-    }
 
-    private void drawCard(GuiGraphicsExtractor gge, int x0, int y0, int x1, int y1, PluginData plugin) {
-        int ch = y1 - y0;
-        int isz = Math.max(16, Math.min(32, ch - 16));
-        gge.fill(x0, y0, x1, y1, CARD_BG);
-        gge.fill(x0, y0, x1, y0 + 1, CARD_BORDER);
-        gge.fill(x0, y1 - 1, x1, y1, CARD_BORDER);
-        gge.fill(x0, y0, x0 + 1, y1, CARD_BORDER);
-        gge.fill(x1 - 1, y0, x1, y1, CARD_BORDER);
-        int textX = x0 + 8;
-        if (PluginIconRenderer.hasIcon(plugin.getName())) {
-            PluginIconRenderer.render(gge, plugin.getName(), x0 + 8, y0 + (ch - isz) / 2, isz);
-            textX = x0 + 8 + isz + 8;
-        }
-        gge.text(this.font, plugin.getName(), textX, y0 + 6, TEXT_WHITE);
-        gge.text(this.font, plugin.getDescription(), textX, y0 + 6 + 12, TEXT_GRAY);
-        gge.text(this.font, "Made by " + plugin.getCreator(), textX, y0 + 6 + 24, TEXT_GRAY);
-    }
-
-    private void drawCard(GuiGraphicsExtractor gge, int x0, int y0, int x1, int y1, String name, String description, String creator) {
-        int ch = y1 - y0;
-        int isz = Math.max(16, Math.min(32, ch - 16));
-        gge.fill(x0, y0, x1, y1, CARD_BG);
-        gge.fill(x0, y0, x1, y0 + 1, CARD_BORDER);
-        gge.fill(x0, y1 - 1, x1, y1, CARD_BORDER);
-        gge.fill(x0, y0, x0 + 1, y1, CARD_BORDER);
-        gge.fill(x1 - 1, y0, x1, y1, CARD_BORDER);
-        int textX = x0 + 8;
-        gge.text(this.font, name, textX, y0 + 6, TEXT_WHITE);
-        int ty = y0 + 6 + 12;
-        if (description != null && !description.isEmpty()) {
-            gge.text(this.font, description, textX, ty, TEXT_GRAY);
-            ty += 12;
-        }
-        if (creator != null && !creator.isEmpty()) {
-            gge.text(this.font, "Made by " + creator, textX, ty, TEXT_GRAY);
+        int totalRows = whitelistTotalRows();
+        if (totalRows > whitelistVisibleRows) {
+            int trackX = cx + whitelistCols * SLOT_STEP + 2;
+            int trackH = whitelistVisibleRows * SLOT_STEP - SLOT_GAP;
+            int thumbH = Math.max(8, trackH * whitelistVisibleRows / totalRows);
+            int maxScroll = totalRows - whitelistVisibleRows;
+            int thumbY = whitelistGridY + (trackH - thumbH) * whitelistScrollRow / maxScroll;
+            gge.fill(trackX, whitelistGridY, trackX + SCROLLBAR_W, whitelistGridY + trackH, SLOT_BG);
+            gge.fill(trackX, thumbY, trackX + SCROLLBAR_W, thumbY + thumbH, SLOT_BORDER);
         }
     }
 
-    public void extractRenderState(GuiGraphicsExtractor gge, int mouseX, int mouseY, float delta) {
+    private int logHeight() {
+        return this.height - LOG_START_Y - 20;
+    }
+
+    private int logMaxScroll(int lineCount) {
+        return Math.max(0, lineCount * LOG_LINE_HEIGHT - (logHeight() - 14));
+    }
+
+    private void drawBugReport(GuiGraphicsExtractor gge) {
         int cx = contentX();
         int cw = contentWidth();
-        int ch = cardHeight();
+        int wy = 30;
+        gge.text(this.font, Component.translatable("xtoxray.config.tab.bug_report"), cx, wy - 14, TEXT_WHITE);
+        wy += 6;
+        gge.text(this.font, Component.translatable("xtoxray.config.bug.step1"), cx, wy, TEXT_WHITE);
+        wy += 12;
+        gge.text(this.font, Component.translatable("xtoxray.config.bug.step2"), cx, wy, TEXT_WHITE);
+        wy += 12;
+        gge.text(this.font, Component.translatable("xtoxray.config.bug.step3"), cx, wy, TEXT_WHITE);
 
-        gge.centeredText(this.font, this.title.getString(), this.width / 2, 8, TEXT_WHITE);
+        int logStartY = LOG_START_Y;
+        int logHeight = logHeight();
+        gge.fill(cx, logStartY, cx + cw, logStartY + logHeight, 0xFF000000);
+        gge.fill(cx, logStartY, cx + cw, logStartY + 1, 0xFF444444);
+        gge.fill(cx, logStartY + logHeight - 1, cx + cw, logStartY + logHeight, 0xFF444444);
+        gge.text(this.font, Component.translatable("xtoxray.config.bug.live_log"), cx + 2, logStartY + 2, TEXT_GRAY);
 
-        if (selectedTab == 0) {
-            gge.text(this.font, "Xray Settings", cx, 30 - 14, TEXT_WHITE);
-            drawWhitelist(gge, whitelistCache, whitelistStartY, whitelistGridY, whitelistCols, mouseX, mouseY);
-        } else if (selectedTab == 1) {
-            int instW = pluginsInstalledRight() - cx;
-            gge.text(this.font, "Plugins", cx, 30 - 14, TEXT_WHITE);
-            gge.text(this.font, "Installed", cx, 30, COLUMN_HEADER);
-            gge.text(this.font, "| Drag & Drop JAR to Import", cx + 50, 30, TEXT_GRAY);
-            gge.fill(cx, 30 + 10, cx + instW, 30 + 11, SEPARATOR);
-            gge.text(this.font, "Download", pluginsDownloadX(), 30, COLUMN_HEADER);
-            gge.fill(pluginsDownloadX(), 30 + 10, pluginContentRight(), 30 + 11, SEPARATOR);
-            int i = 0;
-            for (PluginData plugin : PluginState.getInstance().getPlugins()) {
-                int cardY = 30 + 15 + i * (ch + CARD_SPACING);
-                drawCard(gge, pluginsDownloadX(), cardY, pluginContentRight(), cardY + ch, plugin);
-                i++;
-            }
-            int instY = 30 + 15;
-            boolean hasInstalled = false;
-            for (PluginData plugin : PluginState.getInstance().getPlugins()) {
-                if (plugin.isInstalled()) {
-                    hasInstalled = true;
-                    drawCard(gge, cx, instY, cx + instW, instY + ch, plugin);
-                    instY += ch + CARD_SPACING;
-                }
-            }
-            for (ExternalPlugin ext : PluginManager.getInstance().getExternalPlugins()) {
-                hasInstalled = true;
-                PluginDescriptor desc = ext.getDescriptor();
-                drawCard(gge, cx, instY, cx + instW, instY + ch, desc.getName(), desc.getDescription(), desc.getAuthor());
-                instY += ch + CARD_SPACING;
-            }
-            if (!hasInstalled) {
-                gge.text(this.font, "No plugins installed.", cx + 8, 30 + 20, TEXT_GRAY);
-                gge.text(this.font, "Drag & Drop JAR to import", cx + 8, 30 + 34, TEXT_GRAY);
-            }
-        } else if (selectedTab == getPluginTab("Veinminer")) {
-            gge.text(this.font, "Veinminer Settings", cx, 30 - 14, TEXT_WHITE);
-            drawWhitelist(gge, veinminerWhitelistCache, veinminerWhitelistStartY, veinminerWhitelistGridY, veinminerWhitelistCols, mouseX, mouseY);
-        } else if (selectedTab == getPluginTab("Hitboxes")) {
-            gge.text(this.font, "Hitboxes Settings", cx, 30 - 14, TEXT_WHITE);
-        } else {
-            for (Map.Entry<String, Plugin> entry : PluginManager.getInstance().getSidebarTabs().entrySet()) {
-                if (selectedTab == getPluginTab(entry.getKey())) {
-                    gge.text(this.font, entry.getKey(), cx, 30 - 14, TEXT_WHITE);
-                    String[] lines = entry.getValue().getSidebarTabContent();
-                    if (lines != null) {
-                        int ty = 30 + 14;
-                        for (String line : lines) {
-                            ty += 12;
-                            gge.text(this.font, line, cx, ty, TEXT_GRAY);
-                        }
-                    }
-                    break;
-                }
-            }
+        List<String> lines = logSnapshot;
+        int maxScroll = logMaxScroll(lines.size());
+        logScrollY = logFollowTail ? maxScroll : Math.max(0, Math.min(logScrollY, maxScroll));
+        int startLine = logScrollY / LOG_LINE_HEIGHT;
+        int visibleLines = (logHeight - 14) / LOG_LINE_HEIGHT;
+        int end = Math.min(lines.size(), startLine + visibleLines);
+        for (int i = startLine; i < end; i++) {
+            int y = logStartY + 14 + (i - startLine) * LOG_LINE_HEIGHT;
+            renderLogLine(gge, lines.get(i), cx + 2, y, cw - 4);
         }
-        if (selectedTab == BUG_REPORT_TAB) {
-            int wy = 30;
-            gge.text(this.font, "Bug Report", cx, wy - 14, TEXT_WHITE);
-            wy += 6;
-            gge.text(this.font, "Step 1: Open an issue on github.com/RandomPixelStudios/X-To-Xray.", cx, wy, TEXT_WHITE);
-            wy += 12;
-            gge.text(this.font, "Step 2: Describe the error / attach your log / send a screenshot.", cx, wy, TEXT_WHITE);
-            wy += 12;
-            gge.text(this.font, "Step 3: Wait for the fix. Usually within 1-7 days.", cx, wy, TEXT_WHITE);
-            wy += 20;
-
-            int logStartY = getLogStartY();
-            int logHeight = this.height - logStartY - 20;
-            int lineHeight = 12;
-            gge.fill(cx, logStartY, cx + cw, logStartY + logHeight, 0xFF000000);
-            gge.fill(cx, logStartY, cx + cw, logStartY + 1, 0xFF444444);
-            gge.fill(cx, logStartY + logHeight - 1, cx + cw, logStartY + logHeight, 0xFF444444);
-            gge.text(this.font, "Live Minecraft Log", cx + 2, logStartY + 2, TEXT_GRAY);
-
-            int maxScroll = Math.max(0, logLines.size() * lineHeight - (logHeight - 14));
-            logScrollY = Math.max(0, Math.min(logScrollY, maxScroll));
-            int startLine = Math.max(0, (logScrollY / lineHeight));
-            int visibleLines = (logHeight - 14) / lineHeight;
-            int lineIdx = 0;
-            synchronized (logLines) {
-                for (String line : logLines) {
-                    if (lineIdx < startLine) {
-                        lineIdx++;
-                        continue;
-                    }
-                    if (lineIdx >= startLine + visibleLines) break;
-                    int y = logStartY + 14 + (lineIdx - startLine) * lineHeight;
-                    renderLogLine(gge, line, cx + 2, y, cw - 4);
-                    lineIdx++;
-                }
-            }
-            if (!bugReportStatus.isEmpty()) {
-                gge.text(this.font, bugReportStatus, cx, logStartY + logHeight + 4, bugReportStatusColor);
-            }
+        if (bugReportStatus != null) {
+            gge.text(this.font, bugReportStatus, cx, logStartY + logHeight + 4, bugReportStatusColor);
         }
-
-        super.extractRenderState(gge, mouseX, mouseY, delta);
     }
 
-    private void startLogWatcher() {
-        if (logWatcherRunning) return;
-        logWatcherRunning = true;
-        logFile = Minecraft.getInstance().gameDirectory.toPath().resolve("logs").resolve("latest.log");
-        logWatcherThread = new Thread(() -> {
-            try {
-                while (logWatcherRunning) {
-                    if (Files.exists(logFile)) {
-                        long size = Files.size(logFile);
-                        if (size > logFilePosition) {
-                            try (RandomAccessFile raf = new RandomAccessFile(logFile.toFile(), "r")) {
-                                raf.seek(logFilePosition);
-                                ByteArrayOutputStream baos = new ByteArrayOutputStream();
-                                int b;
-                                while ((b = raf.read()) != -1) {
-                                    if (b == '\n') {
-                                        String line = baos.toString(java.nio.charset.StandardCharsets.UTF_8);
-                                        logLines.add(line);
-                                        if (logLines.size() > 1000) {
-                                            logLines.remove(0);
-                                        }
-                                        logScrollY = Integer.MAX_VALUE;
-                                        baos.reset();
-                                    } else if (b != '\r') {
-                                        baos.write(b);
-                                    }
-                                }
-                                if (baos.size() > 0) {
-                                    String line = baos.toString(java.nio.charset.StandardCharsets.UTF_8);
-                                    logLines.add(line);
-                                    if (logLines.size() > 1000) {
-                                        logLines.remove(0);
-                                    }
-                                    logScrollY = Integer.MAX_VALUE;
-                                }
-                                logFilePosition = raf.getFilePointer();
-                            }
-                        }
-                    }
-                    Thread.sleep(500);
+    private void renderLogLine(GuiGraphicsExtractor gge, String line, int x, int y, int maxWidth) {
+        if (lineCacheWidth != maxWidth || lineCache.size() > LOG_MAX_LINES * 2) {
+            lineCache.clear();
+            lineCacheWidth = maxWidth;
+        }
+        RenderedLine rendered = lineCache.computeIfAbsent(line, l -> layoutLogLine(l, maxWidth));
+        if (!rendered.prefix().isEmpty()) {
+            gge.text(this.font, rendered.prefix(), x, y, 0xFF888888);
+        }
+        gge.text(this.font, rendered.message(), x + rendered.prefixWidth(), y, rendered.color());
+    }
+
+    /**
+     * Splits the log4j prefix ("[12:34:56] [Render thread/INFO]: " or "[12:34:56] [main/INFO] (Source) ")
+     * from the message, colors by level and truncates to the box width. Lines without a prefix
+     * (stack traces) are truncated as well.
+     */
+    private RenderedLine layoutLogLine(String line, int maxWidth) {
+        int levelColor = TEXT_WHITE;
+        int prefixEnd = 0;
+        int timeEnd = line.startsWith("[") ? line.indexOf(']') : -1;
+        int threadStart = timeEnd < 0 ? -1 : line.indexOf('[', timeEnd + 1);
+        int threadEnd = threadStart < 0 ? -1 : line.indexOf(']', threadStart + 1);
+        if (threadStart == timeEnd + 2 && threadEnd > threadStart) {
+            String level = line.substring(threadStart + 1, threadEnd);
+            level = level.substring(level.lastIndexOf('/') + 1).trim().toUpperCase(Locale.ROOT);
+            switch (level) {
+                case "ERROR", "FATAL" -> levelColor = COLOR_ERROR;
+                case "WARN" -> levelColor = 0xFFFFAA00;
+                case "DEBUG", "TRACE" -> levelColor = 0xFF888888;
+                default -> levelColor = TEXT_WHITE;
+            }
+            int pos = threadEnd + 1;
+            if (pos < line.length() && line.charAt(pos) == ':') pos++;
+            while (pos < line.length() && line.charAt(pos) == ' ') pos++;
+            if (pos < line.length() && line.charAt(pos) == '(') {
+                int close = line.indexOf(')', pos);
+                if (close > 0) {
+                    pos = close + 1;
+                    while (pos < line.length() && line.charAt(pos) == ' ') pos++;
                 }
-            } catch (Exception e) {
+            }
+            prefixEnd = pos;
+        }
+        String prefix = line.substring(0, prefixEnd);
+        String message = line.substring(prefixEnd);
+        int prefixWidth = this.font.width(prefix);
+        int msgMaxWidth = maxWidth - prefixWidth;
+        if (msgMaxWidth <= 0) {
+            prefix = truncate(prefix, maxWidth);
+            return new RenderedLine(prefix, this.font.width(prefix), "", levelColor);
+        }
+        return new RenderedLine(prefix, prefixWidth, truncate(message, msgMaxWidth), levelColor);
+    }
+
+    private String truncate(String text, int maxWidth) {
+        if (this.font.width(text) <= maxWidth) return text;
+        int room = maxWidth - this.font.width("...");
+        return room <= 0 ? "" : this.font.plainSubstrByWidth(text, room) + "...";
+    }
+
+    // ---- Log watcher ----
+
+    private void startLogWatcher() {
+        if (logWatcherThread != null && logWatcherThread.isAlive()) return;
+        logFile = Minecraft.getInstance().gameDirectory.toPath().resolve("logs").resolve("latest.log");
+        int generation = ++logWatcherGeneration;
+        logWatcherThread = new Thread(() -> {
+            while (logWatcherGeneration == generation) {
+                try {
+                    readNewLogData();
+                } catch (IOException e) {
+                    // File busy or rotated; try again on the next round.
+                }
+                try {
+                    Thread.sleep(500);
+                } catch (InterruptedException e) {
+                    return;
+                }
             }
         }, "XtoXray-LogWatcher");
         logWatcherThread.setDaemon(true);
@@ -823,93 +1153,63 @@ public class XrayConfigScreen extends Screen {
     }
 
     private void stopLogWatcher() {
-        logWatcherRunning = false;
+        logWatcherGeneration++;
         if (logWatcherThread != null) {
-            try {
-                logWatcherThread.join(1000);
-            } catch (InterruptedException e) {
+            logWatcherThread.interrupt();
+            logWatcherThread = null;
+        }
+    }
+
+    /** Reads what was appended to latest.log since the last call. Only complete lines are published. */
+    private void readNewLogData() throws IOException {
+        synchronized (logReadLock) {
+            if (!Files.exists(logFile)) return;
+            long size = Files.size(logFile);
+            if (logFilePosition < 0 || size < logFilePosition) {
+                // First read, or the file was replaced (smaller than before): start near its end.
+                logFilePosition = Math.max(0, size - LOG_TAIL_BYTES);
+                skipPartialLine = logFilePosition > 0;
+                pendingLine.reset();
             }
+            if (size == logFilePosition) return;
+            boolean changed = false;
+            byte[] buffer = new byte[8192];
+            try (RandomAccessFile raf = new RandomAccessFile(logFile.toFile(), "r")) {
+                raf.seek(logFilePosition);
+                int n;
+                while ((n = raf.read(buffer)) > 0) {
+                    for (int i = 0; i < n; i++) {
+                        byte b = buffer[i];
+                        if (b == '\n') {
+                            if (skipPartialLine) {
+                                skipPartialLine = false;
+                            } else {
+                                // Decoded only at line ends, so multi-byte UTF-8 characters are never cut.
+                                logBuffer.addLast(pendingLine.toString(StandardCharsets.UTF_8));
+                                if (logBuffer.size() > LOG_MAX_LINES) logBuffer.removeFirst();
+                                changed = true;
+                            }
+                            pendingLine.reset();
+                        } else if (b != '\r') {
+                            pendingLine.write(b);
+                        }
+                    }
+                }
+                logFilePosition = raf.getFilePointer();
+            }
+            if (changed) logSnapshot = List.copyOf(logBuffer);
         }
     }
 
     private void copyLogToClipboard() {
-        try {
-            String text = String.join("\n", logLines);
-            StringSelection selection = new StringSelection(text);
-            Toolkit.getDefaultToolkit().getSystemClipboard().setContents(selection, null);
-            bugReportStatus = "Log copied to clipboard.";
-            bugReportStatusColor = 0xFF55FF55;
-        } catch (Exception e) {
-            bugReportStatus = "Failed to copy log.";
-            bugReportStatusColor = 0xFFFF5555;
+        List<String> lines = logSnapshot;
+        if (lines.isEmpty()) {
+            bugReportStatus = Component.translatable("xtoxray.config.bug.copy_empty");
+            bugReportStatusColor = COLOR_ERROR;
+            return;
         }
-    }
-
-    private int getLogStartY() {
-        return 80;
-    }
-
-    private void renderLogLine(GuiGraphicsExtractor gge, String line, int x, int y, int maxWidth) {
-        int levelColor = TEXT_WHITE;
-        int prefixEnd = 0;
-
-        try {
-            int firstBracket = line.indexOf('[');
-            int secondBracket = line.indexOf(']', firstBracket + 1);
-            int thirdBracket = line.indexOf('[', secondBracket + 2);
-            int fourthBracket = line.indexOf(']', thirdBracket + 1);
-            int colon = line.indexOf(':', fourthBracket + 2);
-
-            if (firstBracket >= 0 && secondBracket > firstBracket &&
-                thirdBracket > secondBracket && fourthBracket > thirdBracket && colon > fourthBracket) {
-                String level = line.substring(fourthBracket + 2, colon).trim().toUpperCase();
-                switch (level) {
-                    case "ERROR" -> levelColor = 0xFFFF5555;
-                    case "WARN" -> levelColor = 0xFFFFAA00;
-                    case "DEBUG" -> levelColor = 0xFF888888;
-                    default -> levelColor = TEXT_WHITE;
-                }
-                prefixEnd = colon + 2;
-            }
-        } catch (Exception e) {
-        }
-
-        if (prefixEnd > 0) {
-            String prefix = line.substring(0, prefixEnd);
-            String message = line.substring(prefixEnd);
-
-            gge.text(this.font, prefix, x, y, 0xFF888888);
-            int msgX = x + this.font.width(prefix);
-            int msgMaxWidth = maxWidth - (msgX - x);
-
-            if (msgMaxWidth > 0 && this.font.width(message) > msgMaxWidth) {
-                String truncated = message;
-                while (truncated.length() > 0 && this.font.width(truncated + "...") > msgMaxWidth) {
-                    truncated = truncated.substring(0, truncated.length() - 1);
-                }
-                if (truncated.length() < message.length()) {
-                    truncated = truncated + "...";
-                }
-                gge.text(this.font, truncated, msgX, y, levelColor);
-            } else {
-                gge.text(this.font, message, msgX, y, levelColor);
-            }
-        } else {
-            gge.text(this.font, line, x, y, TEXT_WHITE);
-        }
-    }
-
-    @Override
-    public boolean mouseScrolled(double mouseX, double mouseY, double deltaX, double deltaY) {
-        if (selectedTab == BUG_REPORT_TAB) {
-            logScrollY -= deltaY * 10;
-            int lineHeight = 12;
-            int logStartY = getLogStartY();
-            int logHeight = this.height - logStartY - 20;
-            int maxScroll = Math.max(0, logLines.size() * lineHeight - (logHeight - 14));
-            logScrollY = Math.max(0, Math.min(logScrollY, maxScroll));
-            return true;
-        }
-        return super.mouseScrolled(mouseX, mouseY, deltaX, deltaY);
+        Minecraft.getInstance().keyboardHandler.setClipboard(String.join("\n", lines));
+        bugReportStatus = Component.translatable("xtoxray.config.bug.copied", lines.size());
+        bugReportStatusColor = COLOR_OK;
     }
 }

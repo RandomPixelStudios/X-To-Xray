@@ -1,5 +1,6 @@
 package com.xtoxray.network;
 
+import com.xtoxray.XtoXray;
 import io.netty.buffer.Unpooled;
 import java.util.concurrent.CompletableFuture;
 import net.fabricmc.fabric.api.client.networking.v1.ClientLoginConnectionEvents;
@@ -14,7 +15,7 @@ import org.slf4j.LoggerFactory;
 public final class HandshakeNetworking {
     private static final Logger LOGGER = LoggerFactory.getLogger("xtoxray-handshake");
     private static final int PROTOCOL_VERSION = 1;
-    public static final Identifier HANDSHAKE_CHANNEL = Identifier.fromNamespaceAndPath("xtoxray", "handshake");
+    private static final Identifier HANDSHAKE_CHANNEL = Identifier.fromNamespaceAndPath(XtoXray.MOD_ID, "handshake");
 
     private HandshakeNetworking() {
     }
@@ -33,13 +34,13 @@ public final class HandshakeNetworking {
         });
 
         ServerLoginConnectionEvents.QUERY_START.register((listener, server, sender, synchronizer) -> {
-            sender.sendPacket(HANDSHAKE_CHANNEL, writePayload(PROTOCOL_VERSION));
+            sender.sendPacket(HANDSHAKE_CHANNEL, writePayload());
         });
     }
 
     public static void registerClient() {
         ClientLoginConnectionEvents.INIT.register((listener, client) -> {
-            HandshakeState.getInstance().resetOnConnect();
+            HandshakeState.getInstance().setServerHasMod(false);
         });
 
         ClientLoginNetworking.registerGlobalReceiver(HANDSHAKE_CHANNEL, (client, listener, buf, callbacksConsumer) -> {
@@ -53,14 +54,13 @@ public final class HandshakeNetworking {
             }
 
             HandshakeState.getInstance().setServerHasMod(true);
-            return CompletableFuture.completedFuture(writePayload(PROTOCOL_VERSION));
+            return CompletableFuture.completedFuture(writePayload());
         });
     }
 
-    private static FriendlyByteBuf writePayload(int version) {
+    private static FriendlyByteBuf writePayload() {
         FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
-        buf.writeInt(version);
+        buf.writeInt(PROTOCOL_VERSION);
         return buf;
     }
-
 }

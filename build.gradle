@@ -1,6 +1,5 @@
 plugins {
-    id "net.fabricmc.fabric-loom" version "1.17-SNAPSHOT"
-    id "maven-publish"
+    id "net.fabricmc.fabric-loom"
 }
 
 version = project.mod_version
@@ -18,42 +17,43 @@ def mcVersion  = project.findProperty("mcVersion")  ?: project.minecraft_version
 def apiVersion = project.findProperty("apiVersion") ?: project.fabric_api_version
 def loaderVer  = project.findProperty("loaderVer")  ?: project.loader_version
 
-loom {
-    if (project.hasProperty('sourceOverride')) {
-        def versionKey = project.property('sourceOverride').replace('.', '_')
-        def versionDirPath = "src/versions/v" + versionKey
-        def versionDir = file(versionDirPath)
-        if (versionDir.exists()) {
-            def overrideFiles = fileTree(dir: versionDirPath, include: "**/*.java")
-            overrideFiles.each { overrideFile ->
-                def relativePath = versionDir.toPath().relativize(overrideFile.toPath()).toString()
-                def mainFilePath = "src/main/java/" + relativePath
-                def mainFile = file(mainFilePath)
-                if (mainFile.exists()) {
-                    sourceSets.main.java.exclude { elem -> elem.file == mainFile }
-                }
-            }
-            sourceSets.main.java.srcDirs += [versionDirPath + "/java"]
-            sourceSets.main.resources.srcDirs += [versionDirPath + "/resources"]
-        }
-    }
-}
-
 dependencies {
     minecraft "com.mojang:minecraft:${mcVersion}"
     implementation "net.fabricmc:fabric-loader:${loaderVer}"
     implementation "net.fabricmc.fabric-api:fabric-api:${apiVersion}"
+    testImplementation platform("org.junit:junit-bom:5.13.4")
+    testImplementation "org.junit.jupiter:junit-jupiter"
+    testRuntimeOnly "org.junit.platform:junit-platform-launcher"
 }
 
-processResources {
-    inputs.property "version", project.version
-    filesMatching("fabric.mod.json") {
-        expand "version": project.version
+test {
+    useJUnitPlatform()
+}
+
+fabricApi {
+    configureTests {
+        createSourceSet = true
+        modId = "xtoxray-test"
+        enableGameTests = false
+        enableClientGameTests = true
+        eula = true
     }
 }
 
+// Values are read at configuration time; Task.project at execution time is deprecated (Gradle 10).
+def modVersion = project.version.toString()
+def archiveBaseName = project.archives_base_name
+
+processResources {
+    inputs.property "version", modVersion
+    filesMatching("fabric.mod.json") {
+        expand "version": modVersion
+    }
+}
+
+// The Java version is set once, in gradle.properties (java_version).
 tasks.withType(JavaCompile).configureEach {
-    it.options.release = 21
+    it.options.release = Integer.parseInt(project.java_version)
 }
 
 java {
@@ -64,32 +64,6 @@ java {
 
 jar {
     from("LICENSE") {
-        rename { "${it}_${project.base.archivesName.get()}" }
+        rename { "${it}_${archiveBaseName}" }
     }
 }
-
-
-publishing {
-    publications {
-        mavenJava(MavenPublication) {
-            from components.java
-        }
-    }
-    repositories {
-    }
-}
-task apiJar(type: Jar, dependsOn: compileJava) {
-    archiveClassifier = 'api'
-    from("$buildDir/classes/java/main") {
-        include 'com/xtoxray/api/plugin/**'
-        include 'com/xtoxray/api/plugin/event/**'
-    }
-    manifest {
-        attributes(
-            'Automatic-Module-Name': 'com.xtoxray.api'
-        )
-    }
-}
-
-build.dependsOn apiJar
-

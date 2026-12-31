@@ -1,0 +1,13 @@
+pluginManagement {
+    repositories {
+        maven { url = "https://maven.fabricmc.net/" }
+        mavenCentral()
+        gradlePluginPortal()
+    }
+    plugins {
+        // Pinned release (from gradle.properties) so builds are reproducible.
+        id "net.fabricmc.fabric-loom-remap" version loom_version
+    }
+}
+
+rootProject.name = "xtoxray"

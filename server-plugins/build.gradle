@@ -1,0 +1,34 @@
+// One jar for Spigot, Paper, Purpur and Folia, and one for Sponge.
+subprojects {
+    apply plugin: "java"
+
+    group = "com.xtoxray"
+    version = project.mod_version
+
+    repositories {
+        mavenCentral()
+    }
+
+    tasks.withType(JavaCompile).configureEach {
+        options.release = Integer.parseInt(project.java_version)
+        options.encoding = "UTF-8"
+    }
+
+    def pluginVersion = project.version.toString()
+    processResources {
+        inputs.property "version", pluginVersion
+        filesMatching(["plugin.yml", "META-INF/sponge_plugins.json"]) {
+            expand "version": pluginVersion
+        }
+    }
+
+    base {
+        archivesName = "xtoxray-server-${project.name}"
+    }
+
+    jar {
+        from(rootProject.file("../LICENSE")) {
+            rename { "LICENSE_xtoxray" }
+        }
+    }
+}

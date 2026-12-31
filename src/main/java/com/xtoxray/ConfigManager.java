@@ -1,23 +1,22 @@
 package com.xtoxray;
 
-import com.google.gson.Gson;
-import com.google.gson.GsonBuilder;
-import com.google.gson.JsonArray;
-import com.google.gson.JsonObject;
-import com.xtoxray.hitboxes.HitboxesState;
-import com.xtoxray.plugin.PluginState;
-import com.xtoxray.veinminer.VeinminerState;
+import com.google.gson.JsonParseException;
 import java.io.IOException;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.block.Block;
 
 public class ConfigManager {
-    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
-
     private static Path getConfigDir() {
         return FabricLoader.getInstance().getGameDir().resolve("config");
     }
@@ -26,153 +25,118 @@ public class ConfigManager {
         return getConfigDir().resolve("xtoxray.json");
     }
 
-    private static int clamp(int value, int min, int max) {
-        return Math.max(min, Math.min(max, value));
-    }
-
     public static void save() {
         try {
-            JsonObject root = new JsonObject();
-
             XrayState xs = XrayState.getInstance();
-            JsonObject xray = new JsonObject();
-            xray.addProperty("renderDistance", xs.getRenderDistance());
-            xray.addProperty("renderWhileMoving", xs.isRenderWhileMoving());
-            xray.addProperty("nightVision", xs.isNightVision());
-            JsonArray xrayWhitelist = new JsonArray();
-            for (Block b : xs.getWhitelist()) {
-                Identifier id = BuiltInRegistries.BLOCK.getKey(b);
-                if (id != null && !id.getPath().equals("air")) {
-                    xrayWhitelist.add(id.toString());
-                }
-            }
-            xray.add("whitelist", xrayWhitelist);
-            root.add("xray", xray);
-
-            VeinminerState vs = VeinminerState.getInstance();
-            JsonObject vm = new JsonObject();
-            vm.addProperty("enabled", vs.isEnabled());
-            vm.addProperty("maxBlocks", vs.getMaxBlocks());
-            vm.addProperty("silkTouchMode", vs.getSilkTouchMode());
-            vm.addProperty("durabilityCost", vs.getDurabilityCost());
-            JsonArray vmWhitelist = new JsonArray();
-            for (Block b : vs.getWhitelist()) {
-                Identifier id = BuiltInRegistries.BLOCK.getKey(b);
-                if (id != null && !id.getPath().equals("air")) {
-                    vmWhitelist.add(id.toString());
-                }
-            }
-            vm.add("whitelist", vmWhitelist);
-            root.add("veinminer", vm);
-
-            HitboxesState hs = HitboxesState.getInstance();
-            JsonObject hb = new JsonObject();
-            hb.addProperty("enabled", hs.isEnabled());
-            hb.addProperty("seeThroughWalls", hs.isSeeThroughWalls());
-            hb.addProperty("maxDistance", hs.getMaxDistance());
-            JsonArray hbShown = new JsonArray();
-            for (int i = 0; i < HitboxesState.CATEGORY_COUNT; i++) {
-                hbShown.add(hs.isShown(i));
-            }
-            hb.add("shown", hbShown);
-            JsonArray hbColors = new JsonArray();
-            for (int i = 0; i < HitboxesState.CATEGORY_COUNT; i++) {
-                hbColors.add(hs.getColor(i));
-            }
-            hb.add("colors", hbColors);
-            root.add("hitboxes", hb);
-
-            JsonObject plugins = new JsonObject();
-            for (var p : PluginState.getInstance().getPlugins()) {
-                plugins.addProperty(p.getName(), p.isInstalled());
-            }
-            root.add("plugins", plugins);
+            ConfigData data = new ConfigData();
+            data.renderDistance = xs.getRenderDistance();
+            data.renderWhileMoving = xs.isRenderWhileMoving();
+            data.nightVision = xs.isNightVision();
+            data.showPromotions = xs.isShowPromotions();
+            List<String> ids = idsOf(xs.getWhitelist(), xs.getUnresolvedWhitelist());
+            data.whitelist = ids;
+            data.activeProfile = xs.getActiveProfile();
+            data.profiles.putAll(xs.getOtherProfiles());
+            data.profiles.remove(data.activeProfile);
+            data.tools = xs.getTools();
 
             Files.createDirectories(getConfigDir());
-            Files.writeString(getConfigFile(), GSON.toJson(root));
+            Path file = getConfigFile();
+            Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
+            Files.writeString(tmp, data.toJson());
+            try {
+                Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
+            }
         } catch (IOException e) {
             XtoXray.LOGGER.error("Failed to save config", e);
         }
     }
 
+    /** Loads the config. Must run after all mods registered their blocks (client entrypoint). */
     public static void load() {
+        Path file = getConfigFile();
+        if (!Files.exists(file)) return;
+        String json;
         try {
-            if (!Files.exists(getConfigFile())) return;
-            String json = Files.readString(getConfigFile());
-            JsonObject root = GSON.fromJson(json, JsonObject.class);
-            if (root == null) return;
+            json = Files.readString(file);
+        } catch (IOException e) {
+            XtoXray.LOGGER.error("Failed to read config {}", file, e);
+            return;
+        }
 
-            if (root.has("xray")) {
-                JsonObject xray = root.getAsJsonObject("xray");
-                XrayState xs = XrayState.getInstance();
-                if (xray.has("renderDistance")) xs.setRenderDistance(clamp(xray.get("renderDistance").getAsInt(), 1, 64));
-                if (xray.has("renderWhileMoving")) xs.setRenderWhileMoving(xray.get("renderWhileMoving").getAsBoolean());
-                if (xray.has("nightVision")) xs.setNightVision(xray.get("nightVision").getAsBoolean());
-                if (xray.has("whitelist")) {
-                    xs.getWhitelist().clear();
-                    JsonArray arr = xray.getAsJsonArray("whitelist");
-                    for (int i = 0; i < arr.size(); i++) {
-                        try {
-                            Identifier id = Identifier.parse(arr.get(i).getAsString());
-                            BuiltInRegistries.BLOCK.get(id).ifPresent(ref -> xs.addToWhitelist(ref.value()));
-                        } catch (Exception e) {
-                            XtoXray.LOGGER.warn("Skipping invalid whitelist entry at index {}: {}", i, arr.get(i), e);
-                        }
-                    }
-                }
-            }
+        List<String> warnings = new ArrayList<>();
+        ConfigData data;
+        try {
+            data = ConfigData.parse(json, warnings);
+        } catch (JsonParseException e) {
+            XtoXray.LOGGER.error("Config {} is not valid JSON, using defaults", file, e);
+            backup(file);
+            return;
+        }
+        if (!warnings.isEmpty()) {
+            for (String w : warnings) XtoXray.LOGGER.warn("Config {}: {}", file.getFileName(), w);
+            backup(file);
+        }
 
-            if (root.has("veinminer")) {
-                JsonObject vm = root.getAsJsonObject("veinminer");
-                VeinminerState vs = VeinminerState.getInstance();
-                if (vm.has("enabled")) vs.setEnabled(vm.get("enabled").getAsBoolean());
-                if (vm.has("maxBlocks")) vs.setMaxBlocks(clamp(vm.get("maxBlocks").getAsInt(), 1, 1000));
-                if (vm.has("silkTouchMode")) vs.setSilkTouchMode(vm.get("silkTouchMode").getAsInt());
-                if (vm.has("durabilityCost")) vs.setDurabilityCost(clamp(vm.get("durabilityCost").getAsInt(), 0, 100));
-                if (vm.has("whitelist")) {
-                    vs.getWhitelist().clear();
-                    JsonArray arr = vm.getAsJsonArray("whitelist");
-                    for (int i = 0; i < arr.size(); i++) {
-                        try {
-                            Identifier id = Identifier.parse(arr.get(i).getAsString());
-                            BuiltInRegistries.BLOCK.get(id).ifPresent(ref -> vs.addToWhitelist(ref.value()));
-                        } catch (Exception e) {
-                            XtoXray.LOGGER.warn("Skipping invalid veinminer whitelist entry at index {}: {}", i, arr.get(i), e);
-                        }
-                    }
-                }
-            }
+        XrayState xs = XrayState.getInstance();
+        xs.setRenderDistance(data.renderDistance);
+        xs.setRenderWhileMoving(data.renderWhileMoving);
+        xs.setNightVision(data.nightVision);
+        xs.setShowPromotions(data.showPromotions);
+        if (data.whitelist != null) {
+            Set<Block> blocks = new LinkedHashSet<>();
+            List<String> unresolved = new ArrayList<>();
+            resolve(data.whitelist, blocks, unresolved);
+            xs.setWhitelist(blocks);
+            xs.setUnresolvedWhitelist(unresolved);
+        }
+        xs.setActiveProfile(data.activeProfile);
+        xs.setOtherProfiles(data.profiles);
+        xs.setTools(data.tools);
+    }
 
-            if (root.has("hitboxes")) {
-                JsonObject hb = root.getAsJsonObject("hitboxes");
-                HitboxesState hs = HitboxesState.getInstance();
-                if (hb.has("enabled")) hs.setEnabled(hb.get("enabled").getAsBoolean());
-                if (hb.has("seeThroughWalls")) hs.setSeeThroughWalls(hb.get("seeThroughWalls").getAsBoolean());
-                if (hb.has("maxDistance")) hs.setMaxDistance(hb.get("maxDistance").getAsInt());
-                if (hb.has("shown")) {
-                    JsonArray arr = hb.getAsJsonArray("shown");
-                    for (int i = 0; i < arr.size() && i < HitboxesState.CATEGORY_COUNT; i++) {
-                        hs.setShown(i, arr.get(i).getAsBoolean());
-                    }
-                }
-                if (hb.has("colors")) {
-                    JsonArray arr = hb.getAsJsonArray("colors");
-                    for (int i = 0; i < arr.size() && i < HitboxesState.CATEGORY_COUNT; i++) {
-                        hs.setColor(i, arr.get(i).getAsInt());
-                    }
-                }
-            }
+    /** Sorted block IDs of a whitelist, plus the IDs that are not registered right now (kept so they are not lost). */
+    public static List<String> idsOf(Collection<Block> blocks, Collection<String> unresolved) {
+        List<String> ids = new ArrayList<>();
+        for (Block b : blocks) {
+            Identifier id = BuiltInRegistries.BLOCK.getKey(b);
+            if (!id.getPath().equals("air")) ids.add(id.toString());
+        }
+        ids.sort(null);
+        // IDs whose block is not registered (e.g. a mod that is currently removed) stay in the file.
+        for (String raw : unresolved) {
+            if (!ids.contains(raw)) ids.add(raw);
+        }
+        return ids;
+    }
 
-            if (root.has("plugins")) {
-                JsonObject plugins = root.getAsJsonObject("plugins");
-                for (var p : PluginState.getInstance().getPlugins()) {
-                    if (plugins.has(p.getName())) {
-                        p.setInstalled(plugins.get(p.getName()).getAsBoolean());
-                    }
-                }
+    /** Turns block IDs into blocks; IDs of blocks that are not registered go to {@code unresolved}. */
+    public static void resolve(List<String> ids, Collection<Block> blocks, List<String> unresolved) {
+        for (String raw : ids) {
+            Identifier id = Identifier.tryParse(raw);
+            if (id == null) {
+                XtoXray.LOGGER.warn("Dropping invalid whitelist entry \"{}\"", raw);
+                continue;
             }
-        } catch (Exception e) {
-            XtoXray.LOGGER.error("Failed to load config", e);
+            var block = BuiltInRegistries.BLOCK.get(id);
+            if (block.isPresent()) {
+                if (!blocks.contains(block.get().value())) blocks.add(block.get().value());
+            } else {
+                XtoXray.LOGGER.warn("Whitelist entry \"{}\" is not a registered block; it is kept in the config but ignored", raw);
+                if (!unresolved.contains(raw)) unresolved.add(raw);
+            }
+        }
+    }
+
+    private static void backup(Path file) {
+        try {
+            Path bak = file.resolveSibling(file.getFileName() + ".bak");
+            Files.copy(file, bak, StandardCopyOption.REPLACE_EXISTING);
+            XtoXray.LOGGER.warn("Saved a copy of the faulty config to {}", bak);
+        } catch (IOException e) {
+            XtoXray.LOGGER.error("Could not back up faulty config {}", file, e);
         }
     }
 }

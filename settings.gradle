@@ -1,8 +1,12 @@
 pluginManagement {
     repositories {
-        maven { url "https://maven.fabricmc.net/" }
+        maven { url = "https://maven.fabricmc.net/" }
         mavenCentral()
         gradlePluginPortal()
+    }
+    plugins {
+        // Pinned release (from gradle.properties) so builds are reproducible.
+        id "net.fabricmc.fabric-loom" version loom_version
     }
 }
 

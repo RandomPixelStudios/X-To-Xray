@@ -3,14 +3,18 @@ package com.xtoxray.client;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 
+/**
+ * Opens a screen on every supported Minecraft version without compiling against a specific one:
+ * <ul>
+ *   <li>26.2 and later: {@code Minecraft.getInstance().gui.setScreen(Screen)}</li>
+ *   <li>26.1: {@code Minecraft.getInstance().setScreen(Screen)}</li>
+ * </ul>
+ * The jar is built against 26.4 only, so the 26.1 method can only be reached through reflection.
+ */
 public final class ScreenSwitcher {
-    private static final String[] CLIENT_CLASSES = {
-        "net.minecraft.client.Minecraft",
-        "net.minecraft.client.MinecraftClient"
-    };
-    private static final String[] SCREEN_CLASSES = {
-        "net.minecraft.client.gui.screens.Screen"
-    };
+    private static final String CLIENT_CLASS = "net.minecraft.client.Minecraft";
+    private static final String GUI_CLASS = "net.minecraft.client.gui.Gui";
+    private static final String SCREEN_CLASS = "net.minecraft.client.gui.screens.Screen";
 
     private static Method screenOpener;
     private static Object target;
@@ -36,21 +40,23 @@ public final class ScreenSwitcher {
         }
         resolved = true;
 
-        Class<?> screenType = firstClass(SCREEN_CLASSES);
-        if (screenType == null) {
+        Class<?> screenType = load(SCREEN_CLASS);
+        Class<?> clientType = load(CLIENT_CLASS);
+        if (screenType == null || clientType == null) {
             return false;
         }
-
-        Class<?> clientType = firstClass(CLIENT_CLASSES);
-        if (clientType == null) {
+        Object client;
+        try {
+            client = clientType.getMethod("getInstance").invoke(null);
+        } catch (ReflectiveOperationException | LinkageError e) {
             return false;
         }
-        Object client = clientInstance();
         if (client == null) {
             return false;
         }
 
-        Method onGui = methodOn("net.minecraft.client.gui.Gui", "setScreen", screenType);
+        // 26.2+
+        Method onGui = methodOn(GUI_CLASS, "setScreen", screenType);
         if (onGui != null) {
             Object gui = readField(clientType, client, "gui");
             if (gui != null) {
@@ -60,14 +66,15 @@ public final class ScreenSwitcher {
             }
         }
 
-        Method onClient = methodOn(clientType.getName(), "setScreen", screenType);
+        // 26.1
+        Method onClient = methodOn(CLIENT_CLASS, "setScreen", screenType);
         if (onClient != null) {
             screenOpener = onClient;
             target = client;
             return true;
         }
 
-        com.xtoxray.XtoXray.LOGGER.error("No setScreen(Screen) found on Gui or the client class");
+        com.xtoxray.XtoXray.LOGGER.error("No setScreen(Screen) found on Gui or Minecraft");
         return false;
     }
 
@@ -90,31 +97,6 @@ public final class ScreenSwitcher {
         } catch (ReflectiveOperationException | LinkageError e) {
             return null;
         }
-    }
-
-    private static Object clientInstance() {
-        for (String name : CLIENT_CLASSES) {
-            Class<?> type = load(name);
-            if (type == null) {
-                continue;
-            }
-            try {
-                return type.getMethod("getInstance").invoke(null);
-            } catch (ReflectiveOperationException | LinkageError e) {
-                continue;
-            }
-        }
-        return null;
-    }
-
-    private static Class<?> firstClass(String[] names) {
-        for (String name : names) {
-            Class<?> type = load(name);
-            if (type != null) {
-                return type;
-            }
-        }
-        return null;
     }
 
     private static Class<?> load(String name) {

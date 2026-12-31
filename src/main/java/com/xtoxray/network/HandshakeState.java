@@ -1,10 +1,9 @@
 package com.xtoxray.network;
 
+/** Whether the server we are connected to answered the X To Xray login handshake. */
 public final class HandshakeState {
     private static final HandshakeState INSTANCE = new HandshakeState();
     private volatile boolean serverHasMod;
-    private volatile boolean hasReceivedHandshake;
-    private volatile int ticksSinceConnect;
 
     private HandshakeState() {
     }
@@ -14,34 +13,10 @@ public final class HandshakeState {
     }
 
     public boolean isServerHasMod() {
-        return serverHasMod && hasReceivedHandshake;
-    }
-
-    public boolean hasReceivedHandshake() {
-        return hasReceivedHandshake;
-    }
-
-    public int getTicksSinceConnect() {
-        return ticksSinceConnect;
+        return serverHasMod;
     }
 
     public void setServerHasMod(boolean serverHasMod) {
         this.serverHasMod = serverHasMod;
-        this.hasReceivedHandshake = true;
-        this.ticksSinceConnect = 0;
-    }
-
-    public void setHasReceivedHandshake(boolean hasReceivedHandshake) {
-        this.hasReceivedHandshake = hasReceivedHandshake;
-    }
-
-    public void tick() {
-        ticksSinceConnect++;
-    }
-
-    public void resetOnConnect() {
-        this.serverHasMod = false;
-        this.hasReceivedHandshake = false;
-        this.ticksSinceConnect = 0;
     }
 }
