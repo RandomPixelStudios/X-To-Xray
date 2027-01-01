@@ -3,148 +3,69 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>X To Xray – RandomPixxel Studios</title>
-  <meta name="description" content="X To Xray – a powerful Xray mod for Minecraft. Press X to see ores and gather resources much faster.">
-  <meta name="theme-color" content="#000000">
+  <title>X To Xray – Xray mod for Minecraft</title>
+  <meta name="description" content="Open-source Xray mod for Minecraft (Fabric): press X to see ores, chests and spawners through the ground.">
+  <meta name="theme-color" content="#131110">
   <meta property="og:type" content="website">
-  <meta property="og:site_name" content="RandomPixxel Studios">
-  <meta property="og:title" content="X To Xray">
-  <meta property="og:description" content="A powerful Xray mod for Minecraft. Press X to see ores and gather resources much faster.">
+  <meta property="og:site_name" content="Random Pixxel Studios">
+  <meta property="og:title" content="X To Xray – Xray mod for Minecraft">
+  <meta property="og:description" content="Open-source Xray mod for Minecraft (Fabric): press X to see ores, chests and spawners through the ground.">
   <meta property="og:url" content="https://randompixelstudios.github.io/X-To-Xray/">
-  <meta property="og:image" content="https://randompixelstudios.github.io/assets/xr-banner.jpg">
+  <meta property="og:image" content="https://randompixelstudios.github.io/assets/og-image.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="canonical" href="https://randompixelstudios.github.io/X-To-Xray/">
-  <!-- Shared design and scripts from the main website (same origin) -->
-  <link rel="stylesheet" href="/assets/fonts.css">
-  <link rel="stylesheet" href="/style.css?v=9">
-  <link rel="stylesheet" href="xtx.css?v=2">
+  <link rel="preload" href="/assets/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/assets/site.css?v=37">
   <link rel="icon" href="/assets/xr-icon.png">
-  <script src="/assets/consent.js?v=3" defer></script>
-  <script src="/assets/menu.js?v=1" defer></script>
-  <script src="/assets/downloads.js?v=1" defer></script>
-  <script src="assets/changelog.js?v=1" defer></script>
+  <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+  <script src="/assets/consent.js?v=37" defer></script>
+  <script src="/assets/menu.js?v=37" defer></script>
+  <script src="/assets/site.js?v=37" defer></script>
+  <script src="/assets/youtube.js?v=37" defer></script>
+  <script src="assets/changelog.js?v=37" defer></script>
 </head>
 <body>
+  <a class="skip" href="#main">Skip to content</a>
   <header>
-    <div class="wrap">
-      <a class="logo" href="/"><img src="/assets/logo.png" alt="RP">RandomPixxel Studios</a>
-      <button class="menu" type="button" aria-label="Menu" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
-      <nav>
-        <a href="#features">Features</a>
-        <a href="#install">Install</a>
-        <a href="#changelog">Changelog</a>
-        <a href="#contribute">Contribute</a>
-        <a class="btn sm" href="https://modrinth.com/mod/x-to-xray">Download</a>
+    <div class="w">
+      <a class="logo" href="/"><img src="/assets/logo.png" alt="" width="41" height="22">Random Pixxel Studios</a>
+      <button class="menu" type="button" aria-label="Menu" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M3 7h18M3 12h18M3 17h18"/></svg></button>
+      <nav aria-label="Main">
+        <div class="dd"><button type="button" aria-expanded="false" aria-controls="projects-menu">Projects</button><div class="pop" id="projects-menu"><div><b>Apps</b><a href="/SimpleDart/">Simple Dart</a><a href="/CamDistanceMeter/">Cam Distance Meter</a></div><div><b>Minecraft mods</b><a href="/X-To-Xray/" aria-current="page">X To Xray</a><a href="/#mc-skins">MC Skins</a></div></div></div>
+        <a href="/legal.html">Legal</a><a href="/#contact">Contact</a>
       </nav>
     </div>
   </header>
-
-  <main>
-    <div class="hero">
-      <div class="bg"></div>
-      <div class="wrap xtx-hero">
-        <div>
-          <img class="xtx-icon" src="/assets/xr-icon.png" alt="">
-          <h1>X To Xray<br><span class="grad">press X, see ores.</span></h1>
-          <p class="lead">A powerful Xray mod for Minecraft that lets you gather resources much faster. Regularly updated, with an in-game news feed.</p>
-          <div class="xtx-actions">
-            <a class="btn" href="https://modrinth.com/mod/x-to-xray">Download on Modrinth</a>
-            <a class="btn ghost" href="https://github.com/RandomPixelStudios/X-To-Xray">Source on GitHub</a>
-          </div>
-          <p class="stat"><b data-modrinth-downloads>450,000+</b> downloads on Modrinth</p>
-        </div>
-      </div>
+  <main id="main">
+    <div class="cmp">
+      <img src="/assets/x/sunset-xray-off.webp" alt="Minecraft village at sunset" width="1920" height="1080"><img class="on" src="/assets/x/sunset-xray-on.webp" alt="The same view with Xray: only ores, lava and water remain" width="1920" height="1080"><i></i>
+      <input type="range" min="0" max="100" value="55" aria-label="Move between the normal view and Xray">
+      <div class="t"><div class="w"><h1>X To Xray</h1><p class="p">Press X to see ores, chests and spawners through the ground.</p></div></div>
     </div>
-
-    <section class="xtx-shot">
-      <div class="wrap">
-        <img src="/assets/xr-banner.webp" alt="Minecraft landscape without and with X To Xray: only ores remain visible">
-      </div>
-    </section>
-
-    <section id="features">
-      <div class="wrap">
-        <div class="kicker">Features</div>
-        <h2>Everything you need to find ores.</h2>
-        <div class="xtx-grid">
-          <div class="xtx-card"><h3>One key</h3><p>Press X to turn Xray on and off instantly.</p></div>
-          <div class="xtx-card"><h3>Configurable</h3><p>Open the config screen with <code>/config</code> or from the escape menu and adjust how things work.</p></div>
-          <div class="xtx-card"><h3>Regular updates</h3><p>The mod is updated regularly for new Minecraft versions.</p></div>
-          <div class="xtx-card"><h3>News feed</h3><p>Stay up to date with an in-game news feed.</p></div>
-          <div class="xtx-card"><h3>Many loaders</h3><p>Available for Fabric, Forge, NeoForge and Quilt.</p></div>
-          <div class="xtx-card"><h3>Both dimensions</h3><p>See ores in the Overworld and the Nether.</p></div>
-        </div>
-        <img class="xtx-wide" src="assets/xray-dimensions.webp" alt="X To Xray in the Overworld and the Nether" loading="lazy">
-      </div>
-    </section>
-
-    <section id="install">
-      <div class="wrap xtx-two">
-        <div>
-          <div class="kicker">Installation</div>
-          <h2>Ready in a minute.</h2>
-          <ol class="xtx-steps">
-            <li>Install a compatible version of Minecraft.</li>
-            <li>Install the <a href="https://fabricmc.net/">Fabric Loader</a> (or another supported loader).</li>
-            <li>Download <a href="https://modrinth.com/mod/x-to-xray/versions">X To Xray</a> for your Minecraft version.</li>
-            <li>Download the <a href="https://modrinth.com/mod/fabric-api/versions">Fabric API</a> for your Minecraft version.</li>
-            <li>Put both files into the <code>mods</code> folder of your Minecraft installation.</li>
-            <li>Launch Minecraft.</li>
-          </ol>
-        </div>
-        <div>
-          <div class="kicker">How to use</div>
-          <h2>Press X.</h2>
-          <ol class="xtx-steps">
-            <li>Launch Minecraft with the mod installed.</li>
-            <li>Create a new world, or join a server that has X To Xray installed on the server side.</li>
-            <li>Press X to turn Xray on or off.</li>
-            <li>Type <code>/config</code> or open the escape menu and click the config button to change settings.</li>
-          </ol>
-        </div>
-      </div>
-    </section>
-
-    <section id="changelog">
-      <div class="wrap">
-        <div class="kicker">Changelog</div>
-        <h2>What's new.</h2>
-        <div class="xtx-logs" data-changelogs>
-          <noscript>
-            <p class="sub">See the changelogs on <a href="https://github.com/RandomPixelStudios/X-To-Xray/tree/Website/Changelogs">GitHub</a>.</p>
-          </noscript>
-        </div>
-      </div>
-    </section>
-
-    <section id="contribute">
-      <div class="wrap">
-        <div class="kicker">Contribute</div>
-        <h2>Help develop.</h2>
-        <p class="sub">Clone the repository on GitHub and change things. When you open a pull request, please describe exactly what you changed and whether you used AI. If you did, tell us specifically what was made by AI.</p>
-        <div class="xtx-actions">
-          <a class="btn sm ghost" href="https://github.com/RandomPixelStudios/X-To-Xray">GitHub</a>
-          <a class="btn sm ghost" href="https://github.com/RandomPixelStudios/X-To-Xray/issues">Report an issue</a>
-        </div>
-      </div>
-    </section>
-
-    <section>
-      <div class="wrap">
-        <p class="notice">Not an official Minecraft service. Not approved by or associated with Mojang or Microsoft. Minecraft is a trademark of Mojang AB / Microsoft.</p>
-      </div>
-    </section>
+    <section class="band sky"><div class="w"><p><span class="big num">630,000+</span></p><p class="numl">downloads on Modrinth</p><div class="bs" style="margin-top:36px"><a class="b" href="https://modrinth.com/mod/x-to-xray">Download on Modrinth</a><a class="b o" href="https://github.com/RandomPixelStudios/X-To-Xray">Source on GitHub</a></div></div></section>
+    <section class="band green" id="features"><div class="w"><h2>Xray and 19 more tools.</h2><p class="p">Each tool has its own on/off button, settings and profiles. All extra tools are off until you want them.</p>
+      <div class="fs"><div><h3>One key</h3><p>X turns Xray on and off. You can change the key in the Minecraft controls.</p></div><div><h3>Your own block list</h3><p>Choose exactly which blocks stay visible, including blocks from other mods.</p></div><div><h3>Made for mining</h3><p>Ore Compass, Tunnel Planner, Vein Scanner, Depth Profile, Mining Quests and Missed Ores.</p></div><div><h3>Finders</h3><p>Find ores, storage, items, mobs and lava through walls, and the place where you died.</p></div><div><h3>Helpers and HUD</h3><p>Health and creeper alerts, mob health, inventory and mining stats, placed where you like.</p></div><div><h3>Works with Sodium</h3><p>Sodium is supported, and so is Iris, which uses its renderer.</p></div></div>
+      <img class="wide" src="/assets/x/menu.webp" alt="Settings of X To Xray in the game with a picture of every tool" width="1920" height="1080" loading="lazy"></div></section>
+    <section class="band cream" id="install"><div class="w two">
+      <div><h2>Ready in a minute.</h2><ol class="list">
+        <li>Install the <a href="https://fabricmc.net/use/">Fabric Loader</a> for your Minecraft version.</li>
+        <li>Download <a href="https://modrinth.com/mod/x-to-xray/versions">X To Xray</a> and the <a href="https://modrinth.com/mod/fabric-api/versions">Fabric API</a> for the same version.</li>
+        <li>Put both files into the <code>mods</code> folder of your Minecraft installation.</li>
+        <li>Start Minecraft, open a world and press X.</li></ol>
+        <p class="p">Settings are in the pause menu. Current versions are for Fabric; <a href="https://modrinth.com/mod/x-to-xray/versions">older ones</a> also exist for Forge, NeoForge and Quilt.</p></div>
+      <div><h2>Fair on servers.</h2><p class="p">In singleplayer everything always works. On a server, Xray and all tools only work if the server has X To Xray too. The owner decides.</p>
+        <p class="p">Running a server? On Fabric, put the same file and the Fabric API into its <code>mods</code> folder. For Paper, Spigot, Purpur, Folia and Sponge there are <a href="https://github.com/RandomPixelStudios/X-To-Xray/releases">server plugins</a>.</p></div></div>
+      <div class="w"><div class="vids"><div class="video" data-youtube="YwocKAm6_NM" data-title="the X To Xray trailer"><img src="/assets/x/trailer-2027.webp" alt="" loading="lazy" width="1280" height="720"><div class="in"><button type="button" class="b l" data-load>Play the X To Xray trailer</button><p>Loads YouTube. Google receives your IP address. <a href="/legal/privacy.html#website-youtube">Privacy</a></p></div></div><div class="video" data-youtube="a6wjpcQpVUk" data-title="the server setup tutorial"><img src="/assets/x/underground.webp" alt="" loading="lazy" width="1280" height="720"><div class="in"><button type="button" class="b l" data-load>Play the server setup tutorial</button><p>Loads YouTube. Google receives your IP address. <a href="/legal/privacy.html#website-youtube">Privacy</a></p></div></div></div></div></section>
+    <section class="band yellow" id="changelog"><div class="w"><h2>What's new</h2><div class="xtx-logs" data-changelogs><noscript><p class="p">See the changelogs on <a href="https://github.com/RandomPixelStudios/X-To-Xray/tree/Website/Changelogs">GitHub</a>.</p></noscript></div></div></section>
+    <section class="band sky" id="contribute"><div class="w"><h2>Help develop.</h2><p class="p">Clone the repository on GitHub and change things. When you open a pull request, please describe exactly what you changed and whether you used AI. If you did, tell us specifically what was made by AI.</p>
+      <div class="bs"><a class="b" href="https://github.com/RandomPixelStudios/X-To-Xray">GitHub</a><a class="b o" href="https://github.com/RandomPixelStudios/X-To-Xray/issues">Report an issue</a></div><p class="note">Not an official Minecraft service. Not approved by or associated with Mojang or Microsoft. Minecraft is a trademark of Mojang AB / Microsoft.</p></div></section>
   </main>
-
   <footer>
-    <div class="wrap">
-      <span>© 2026 RandomPixxel Studios – John Weide</span>
-      <nav>
-        <a href="/legal.html#website">Legal Notice</a>
-        <a href="/legal.html#xtoxray">Privacy</a>
-        <a href="#" data-cookie-settings>Cookie settings</a>
-        <a href="mailto:randompixxelstudios@gmail.com">Contact</a>
-      </nav>
+    <div class="w">
+      <span>© 2027 Random Pixxel Studios, John Weide</span>
+      <nav aria-label="Footer"><a href="/legal/notice.html">Legal notice</a><a href="/legal/privacy.html">Website privacy policy</a><a href="/legal/x-to-xray.html">Mod privacy policy</a><a href="/legal/x-to-xray-disclaimer.html">Disclaimer</a><a href="#" data-cookie-settings>Cookie settings</a><a href="mailto:randompixxelstudios@gmail.com">Contact</a></nav>
     </div>
   </footer>
 </body>

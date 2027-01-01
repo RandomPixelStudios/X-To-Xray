@@ -54,7 +54,7 @@
   get("Changelogs/index.json", true)
     .then(function (list) {
       if (!list.length) {
-        box.innerHTML = '<p class="sub">No changelogs yet.</p>';
+        box.innerHTML = '<p class="p">No changelogs yet.</p>';
         return;
       }
       return Promise.all(list.map(function (e) {
@@ -69,7 +69,7 @@
       });
     })
     .catch(function () {
-      box.innerHTML = '<p class="sub">Changelogs could not be loaded. See them on ' +
+      box.innerHTML = '<p class="p">Changelogs could not be loaded. See them on ' +
         '<a href="https://github.com/RandomPixelStudios/X-To-Xray/tree/Website/Changelogs">GitHub</a>.</p>';
     });
 })();
